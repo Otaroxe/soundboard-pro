@@ -521,9 +521,11 @@ const state = {
   },
   updater: {
     status: 'idle',
-    currentVersion: '2.0.0',
+    currentVersion: '2.0.1',
     availableVersion: null,
     percent: 0,
+    checkedAt: null,
+    error: null,
     dismissedVersion: null,
     manualCheckPending: false
   },
@@ -6571,6 +6573,7 @@ function openStudioSelectPortal(selectEl) {
 
   closeStudioSelectPortal();
   document.getElementById('theme-popover')?.classList.add('hidden');
+  document.getElementById('update-popover')?.classList.add('hidden');
   activeStudioSelectId = selectEl.id;
   entry.trigger.classList.add('is-open');
   entry.trigger.setAttribute('aria-expanded', 'true');
@@ -7738,58 +7741,208 @@ function closeMobileDeckModal() {
 }
 
 // ============================================================================
-// AUTO-UPDATER GITHUB RELEASES (UI BANNER & MANUAL CHECK)
+// AUTO-UPDATER GITHUB RELEASES (ICÔNE SOBRE + POPOVER + NOTIFICATION DISCRÈTE)
 // ============================================================================
+function hideUpdateBanner() {
+  const banner = document.getElementById('update-banner');
+  const progWrap = document.getElementById('update-progress-wrap');
+  const installBtn = document.getElementById('btn-update-install');
+  if (banner) {
+    banner.classList.add('hidden');
+    banner.classList.remove('ready');
+  }
+  if (progWrap) progWrap.classList.add('hidden');
+  if (installBtn) installBtn.classList.add('hidden');
+}
+
+function formatUpdateCheckTime(isoStr) {
+  if (!isoStr) return 'Vérification automatique via GitHub Releases';
+  try {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return 'Vérification automatique via GitHub Releases';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `Dernière vérification à ${hh}:${mm}`;
+  } catch (_) {
+    return 'Vérification automatique via GitHub Releases';
+  }
+}
+
+function renderUpdaterPopover() {
+  const st = state.updater;
+  const verEl = document.getElementById('lbl-update-pop-ver');
+  const dotEl = document.getElementById('update-pop-dot');
+  const titleEl = document.getElementById('lbl-update-pop-title');
+  const subEl = document.getElementById('lbl-update-pop-sub');
+  const progWrap = document.getElementById('update-pop-progress-wrap');
+  const progFill = document.getElementById('update-pop-progress-fill');
+  const checkBtn = document.getElementById('btn-update-pop-check');
+  const installBtn = document.getElementById('btn-update-pop-install');
+
+  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.1'}`;
+  if (dotEl) dotEl.className = 'update-pop-dot';
+
+  const hasRealUpdate = Boolean(st.availableVersion && st.availableVersion !== st.currentVersion);
+
+  if (st.status === 'checking') {
+    dotEl?.classList.add('checking');
+    if (titleEl) titleEl.textContent = 'Recherche de mise à jour…';
+    if (subEl) subEl.textContent = 'Connexion à GitHub Releases';
+    progWrap?.classList.add('hidden');
+    installBtn?.classList.add('hidden');
+    if (checkBtn) {
+      checkBtn.classList.remove('hidden');
+      checkBtn.disabled = true;
+      checkBtn.textContent = 'Vérification…';
+    }
+    return;
+  }
+
+  if ((st.status === 'available' || st.status === 'downloading') && hasRealUpdate) {
+    const pct = Math.round(st.percent || 0);
+    dotEl?.classList.add('checking');
+    if (titleEl) titleEl.textContent = `Téléchargement de v${st.availableVersion} (${pct}%)`;
+    if (subEl) subEl.textContent = 'Téléchargement silencieux en arrière-plan…';
+    progWrap?.classList.remove('hidden');
+    if (progFill) progFill.style.width = `${pct}%`;
+    installBtn?.classList.add('hidden');
+    if (checkBtn) {
+      checkBtn.classList.remove('hidden');
+      checkBtn.disabled = true;
+      checkBtn.textContent = `${pct}%`;
+    }
+    return;
+  }
+
+  if (st.status === 'downloaded' && hasRealUpdate) {
+    dotEl?.classList.add('ready');
+    if (titleEl) titleEl.textContent = `Mise à jour v${st.availableVersion} prête`;
+    if (subEl) subEl.textContent = 'Vos sons, catégories et réglages seront conservés.';
+    progWrap?.classList.add('hidden');
+    checkBtn?.classList.add('hidden');
+    installBtn?.classList.remove('hidden');
+    return;
+  }
+
+  if (st.status === 'dev-mode') {
+    dotEl?.classList.add('ok');
+    if (titleEl) titleEl.textContent = 'Mode développement actif';
+    if (subEl) subEl.textContent = `L'auto-update GitHub s'active dans la version installée (v${st.currentVersion}).`;
+    progWrap?.classList.add('hidden');
+    installBtn?.classList.add('hidden');
+    if (checkBtn) {
+      checkBtn.classList.remove('hidden');
+      checkBtn.disabled = false;
+      checkBtn.textContent = 'Vérifier maintenant';
+    }
+    return;
+  }
+
+  if (st.status === 'error') {
+    dotEl?.classList.add('warn');
+    if (titleEl) titleEl.textContent = 'Vérification indisponible';
+    if (subEl) subEl.textContent = st.error || 'Impossible de contacter GitHub Releases.';
+    progWrap?.classList.add('hidden');
+    installBtn?.classList.add('hidden');
+    if (checkBtn) {
+      checkBtn.classList.remove('hidden');
+      checkBtn.disabled = false;
+      checkBtn.textContent = 'Réessayer';
+    }
+    return;
+  }
+
+  // idle / not-available : à jour
+  dotEl?.classList.add('ok');
+  if (titleEl) titleEl.textContent = 'Soundboard Pro est à jour';
+  if (subEl) subEl.textContent = formatUpdateCheckTime(st.checkedAt);
+  progWrap?.classList.add('hidden');
+  installBtn?.classList.add('hidden');
+  if (checkBtn) {
+    checkBtn.classList.remove('hidden');
+    checkBtn.disabled = false;
+    checkBtn.textContent = 'Vérifier maintenant';
+  }
+}
+
 function handleUpdaterStatus(st) {
   if (!st || typeof st !== 'object') return;
   const prevManual = Boolean(state.updater.manualCheckPending);
   state.updater.status = st.status || 'idle';
   if (st.currentVersion) state.updater.currentVersion = st.currentVersion;
-  if (st.availableVersion) state.updater.availableVersion = st.availableVersion;
+  state.updater.availableVersion = st.availableVersion || null;
   state.updater.percent = Number(st.percent) || 0;
+  if (st.checkedAt) state.updater.checkedAt = st.checkedAt;
+  state.updater.error = st.error || null;
 
-  const versionBtn = document.getElementById('lbl-titlebar-version');
+  const triggerBtn = document.getElementById('btn-check-updates');
+  const triggerLabel = document.getElementById('update-trigger-label');
+  const triggerDot = document.getElementById('update-trigger-dot');
   const banner = document.getElementById('update-banner');
   const iconEl = document.getElementById('update-banner-icon');
   const textEl = document.getElementById('update-banner-text');
   const progWrap = document.getElementById('update-progress-wrap');
   const progFill = document.getElementById('update-progress-fill');
   const installBtn = document.getElementById('btn-update-install');
+  const popOpen = !document.getElementById('update-popover')?.classList.contains('hidden');
 
-  if (st.status === 'dev-mode') {
-    state.updater.manualCheckPending = false;
-    if (prevManual) {
-      showToast(`ℹ️ Mode développement actif (l'auto-update GitHub s'active dans la version installée v${state.updater.currentVersion}).`, '#38bdf8');
+  const hasRealUpdate = Boolean(
+    state.updater.availableVersion &&
+    state.updater.availableVersion !== state.updater.currentVersion
+  );
+
+  // Mise à jour de l'icône discrète dans la barre de titre
+  if (triggerBtn) {
+    triggerBtn.classList.toggle('is-checking', st.status === 'checking');
+    triggerBtn.classList.toggle('is-downloading', (st.status === 'available' || st.status === 'downloading') && hasRealUpdate);
+    triggerBtn.classList.toggle('has-update', st.status === 'downloaded' && hasRealUpdate);
+  }
+  if (triggerLabel) {
+    const showLabel = st.status === 'downloaded' && hasRealUpdate;
+    triggerLabel.classList.toggle('hidden', !showLabel);
+    if (showLabel) triggerLabel.textContent = `v${state.updater.availableVersion}`;
+  }
+  if (triggerDot) {
+    triggerDot.classList.toggle('hidden', !(st.status === 'downloaded' && hasRealUpdate));
+  }
+
+  renderUpdaterPopover();
+
+  // Si aucune nouvelle version réelle -> masquer strictement le bandeau (0 px)
+  if (!hasRealUpdate || (st.status !== 'available' && st.status !== 'downloading' && st.status !== 'downloaded')) {
+    hideUpdateBanner();
+    if (st.status !== 'checking') {
+      state.updater.manualCheckPending = false;
+      if (prevManual && !popOpen) {
+        if (st.status === 'not-available') {
+          showToast(`✅ Soundboard Pro est à jour (v${state.updater.currentVersion})`, '#22c55e');
+        } else if (st.status === 'dev-mode') {
+          showToast(`ℹ️ Mode développement (v${state.updater.currentVersion})`, '#38bdf8');
+        } else if (st.status === 'error') {
+          showToast(`⚠️ Vérification MAJ : ${st.error || 'Indisponible'}`, '#f59e0b');
+        }
+      }
     }
     return;
   }
 
-  if (st.status === 'not-available') {
-    state.updater.manualCheckPending = false;
-    if (prevManual) {
-      showToast(`✅ Soundboard Pro est à jour (v${state.updater.currentVersion}) !`, '#22c55e');
-    }
-    return;
-  }
-
-  if (st.status === 'error') {
-    state.updater.manualCheckPending = false;
-    if (prevManual) {
-      showToast(`⚠️ Vérification MAJ : ${st.error || 'Indisponible'}`, '#f59e0b');
-    }
+  state.updater.manualCheckPending = false;
+  const isDismissed =
+    state.updater.dismissedVersion === '__dismissed__' ||
+    state.updater.dismissedVersion === state.updater.availableVersion;
+  if (isDismissed) {
+    hideUpdateBanner();
     return;
   }
 
   if (st.status === 'available' || st.status === 'downloading') {
-    state.updater.manualCheckPending = false;
-    if (state.updater.dismissedVersion && state.updater.dismissedVersion === state.updater.availableVersion) return;
+    const pct = Math.round(state.updater.percent || 0);
     if (banner) {
       banner.classList.remove('hidden', 'ready');
     }
     if (iconEl) iconEl.textContent = '⬇️';
-    const pct = Math.round(state.updater.percent);
     if (textEl) {
-      textEl.textContent = `Téléchargement de Soundboard Pro v${state.updater.availableVersion || ''} en arrière-plan... (${pct}%)`;
+      textEl.textContent = `Mise à jour v${state.updater.availableVersion} en cours de téléchargement… (${pct}%)`;
     }
     if (progWrap) progWrap.classList.remove('hidden');
     if (progFill) progFill.style.width = `${pct}%`;
@@ -7798,41 +7951,40 @@ function handleUpdaterStatus(st) {
   }
 
   if (st.status === 'downloaded') {
-    state.updater.manualCheckPending = false;
-    if (versionBtn) {
-      versionBtn.classList.add('has-update');
-      versionBtn.textContent = `🚀 MAJ v${state.updater.availableVersion || ''} PRÊTE`;
-      versionBtn.title = `Cliquer pour redémarrer et installer Soundboard Pro v${state.updater.availableVersion || ''}`;
-    }
-    if (state.updater.dismissedVersion && state.updater.dismissedVersion === state.updater.availableVersion) return;
     if (banner) {
       banner.classList.remove('hidden');
       banner.classList.add('ready');
     }
-    if (iconEl) iconEl.textContent = '🚀';
+    if (iconEl) iconEl.textContent = '✨';
     if (textEl) {
-      textEl.textContent = `Mise à jour Soundboard Pro v${state.updater.availableVersion || ''} prête ! Vos sons et réglages seront conservés.`;
+      textEl.textContent = `Soundboard Pro v${state.updater.availableVersion} est prêt — vos sons et réglages seront conservés.`;
     }
     if (progWrap) progWrap.classList.add('hidden');
     if (installBtn) installBtn.classList.remove('hidden');
   }
 }
 
-async function triggerManualUpdateCheck() {
+async function triggerManualUpdateCheck(fromPopover = false) {
   if (!window.soundboardAPI?.checkForUpdates) return;
-  if (state.updater.status === 'downloaded') {
+  if (state.updater.status === 'downloaded' && state.updater.availableVersion && state.updater.availableVersion !== state.updater.currentVersion) {
     triggerInstallUpdateNow();
     return;
   }
   state.updater.dismissedVersion = null;
-  state.updater.manualCheckPending = true;
-  showToast('🔄 Vérification des mises à jour GitHub...', '#38bdf8');
+  state.updater.manualCheckPending = !fromPopover;
+  state.updater.status = 'checking';
+  renderUpdaterPopover();
+  document.getElementById('btn-check-updates')?.classList.add('is-checking');
   try {
     const res = await window.soundboardAPI.checkForUpdates();
     if (res?.state) handleUpdaterStatus(res.state);
   } catch (err) {
     state.updater.manualCheckPending = false;
-    showToast(`⚠️ Erreur vérification MAJ : ${err.message}`, '#f59e0b');
+    handleUpdaterStatus({
+      ...state.updater,
+      status: 'error',
+      error: err.message
+    });
   }
 }
 
@@ -7861,9 +8013,10 @@ async function loadAndEnsureConfig() {
         if (initPayload.appVersion) {
           state.updater.currentVersion = initPayload.appVersion;
           const versionEl = document.getElementById('lbl-titlebar-version');
-          if (versionEl && state.updater.status !== 'downloaded') {
+          if (versionEl) {
             versionEl.textContent = `STUDIO 48KHZ • v${initPayload.appVersion}`;
           }
+          renderUpdaterPopover();
         }
       }
     }
@@ -7933,6 +8086,11 @@ function bindToolbarAndSearchControls() {
       const themePop = document.getElementById('theme-popover');
       if (themePop && !themePop.classList.contains('hidden')) {
         themePop.classList.add('hidden');
+        return;
+      }
+      const updatePop = document.getElementById('update-popover');
+      if (updatePop && !updatePop.classList.contains('hidden')) {
+        updatePop.classList.add('hidden');
         return;
       }
       const catMenu = document.getElementById('category-context-menu');
@@ -8170,10 +8328,36 @@ function bindToolbarAndSearchControls() {
   // Sélecteur de Thèmes Visuels
   const themeBtn = document.getElementById('btn-theme-switcher');
   const themePop = document.getElementById('theme-popover');
+  const updateBtn = document.getElementById('btn-check-updates');
+  const updatePop = document.getElementById('update-popover');
   themeBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     closeStudioSelectPortal();
+    updatePop?.classList.add('hidden');
     themePop?.classList.toggle('hidden');
+  });
+  updateBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeStudioSelectPortal();
+    themePop?.classList.add('hidden');
+    if (!updatePop) return;
+    const willOpen = updatePop.classList.contains('hidden');
+    updatePop.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      renderUpdaterPopover();
+      if (state.updater.status === 'idle' || state.updater.status === 'not-available' || state.updater.status === 'error') {
+        triggerManualUpdateCheck(true);
+      }
+    }
+  });
+  document.getElementById('btn-update-pop-check')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerManualUpdateCheck(true);
+  });
+  document.getElementById('btn-update-pop-install')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    updatePop?.classList.add('hidden');
+    triggerInstallUpdateNow();
   });
   document.querySelectorAll('.theme-option').forEach((opt) => {
     opt.addEventListener('click', (e) => {
@@ -8189,6 +8373,9 @@ function bindToolbarAndSearchControls() {
   document.addEventListener('click', (e) => {
     if (themePop && !themePop.classList.contains('hidden') && !themePop.contains(e.target) && e.target !== themeBtn) {
       themePop.classList.add('hidden');
+    }
+    if (updatePop && !updatePop.classList.contains('hidden') && !updatePop.contains(e.target) && !updateBtn?.contains(e.target)) {
+      updatePop.classList.add('hidden');
     }
     const catMenu = document.getElementById('category-context-menu');
     if (catMenu && !catMenu.classList.contains('hidden')) {
@@ -8969,15 +9156,13 @@ function bindGlobalIpcListeners() {
     handleUpdaterStatus(st);
   });
 
-  document.getElementById('lbl-titlebar-version')?.addEventListener('click', () => {
-    triggerManualUpdateCheck();
-  });
   document.getElementById('btn-update-install')?.addEventListener('click', () => {
     triggerInstallUpdateNow();
   });
-  document.getElementById('btn-update-dismiss')?.addEventListener('click', () => {
-    state.updater.dismissedVersion = state.updater.availableVersion || 'dismissed';
-    document.getElementById('update-banner')?.classList.add('hidden');
+  document.getElementById('btn-update-dismiss')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.updater.dismissedVersion = state.updater.availableVersion || '__dismissed__';
+    hideUpdateBanner();
   });
 }
 

@@ -5629,6 +5629,7 @@ body.overlay-mode .titlebar-chip,
 body.overlay-mode .titlebar-center,
 body.overlay-mode #btn-mobile-deck,
 body.overlay-mode #btn-toggle-osd,
+body.overlay-mode #btn-check-updates,
 body.overlay-mode #btn-theme-switcher,
 body.overlay-mode #btn-tray,
 body.overlay-mode #btn-win-min,
@@ -6920,26 +6921,199 @@ body:not(.overlay-mode) .titlebar-center {
 }
 
 /* ============================================================================
-   AUTO-UPDATER GITHUB RELEASES (BADGE VERSION + BANDEAU SLIM STUDIO)
+   AUTO-UPDATER GITHUB RELEASES (ICÔNE SOBRE + POPOVER + BANDEAU DISCRET)
    ============================================================================ */
-.titlebar-version-btn {
-  cursor: pointer;
-  font-family: var(--font-mono);
+.btn-update-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--text-muted);
   transition: border-color 140ms ease, color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
 
-.titlebar-version-btn:hover {
-  border-color: var(--accent-azure);
+.btn-update-trigger:hover {
   color: var(--text-bright);
-  background: var(--bg-card-hover);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
+  border-color: var(--glass-border-bright);
 }
 
-.titlebar-version-btn.has-update {
-  border-color: var(--accent-emerald);
+.btn-update-trigger.is-checking .update-trigger-svg,
+.btn-update-trigger.is-downloading .update-trigger-svg {
+  animation: studioUpdateSpin 0.9s linear infinite;
+  color: var(--accent-azure);
+}
+
+.btn-update-trigger.has-update {
+  border-color: rgba(16, 185, 129, 0.55);
   color: var(--accent-emerald);
-  background: rgba(16, 185, 129, 0.14);
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.30);
+  background: rgba(16, 185, 129, 0.12);
+  padding: 0 8px;
+}
+
+.btn-update-trigger.has-update:hover {
+  background: rgba(16, 185, 129, 0.20);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.28);
+}
+
+.update-trigger-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.update-trigger-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-emerald);
+  box-shadow: 0 0 6px var(--accent-emerald);
+  flex-shrink: 0;
+}
+
+@keyframes studioUpdateSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.update-popover {
+  position: fixed;
+  top: 42px;
+  right: 16px;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  background: var(--bg-popover);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border-bright);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-elevated);
+  padding: 10px;
+  z-index: 2100;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.update-pop-ver {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-card);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px;
+  padding: 1px 6px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.update-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-pop-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.update-pop-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 4px;
+  flex-shrink: 0;
+  background: var(--text-dim);
+}
+
+.update-pop-dot.ok {
+  background: var(--accent-emerald);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.55);
+}
+
+.update-pop-dot.checking {
+  background: var(--accent-azure);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.update-pop-dot.ready {
+  background: var(--accent-emerald);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.85);
+}
+
+.update-pop-dot.warn {
+  background: var(--accent-amber);
+}
+
+.update-pop-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.update-pop-copy strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-bright);
+  line-height: 1.3;
+}
+
+.update-pop-copy span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.update-pop-progress {
+  width: 100%;
+}
+
+.update-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.btn-update-pop-secondary {
+  height: 25px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--glass-border-bright);
+  background: var(--bg-card);
+  color: var(--text-bright);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.btn-update-pop-secondary:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+  border-color: var(--accent-azure);
+}
+
+.btn-update-pop-secondary:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .update-banner {
@@ -6947,18 +7121,18 @@ body:not(.overlay-mode) .titlebar-center {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 32px;
-  padding: 4px 14px;
-  background: linear-gradient(90deg, rgba(14, 165, 233, 0.14), rgba(16, 185, 129, 0.12));
-  border-bottom: 1px solid rgba(56, 189, 248, 0.30);
+  min-height: 30px;
+  padding: 3px 14px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.13), rgba(16, 185, 129, 0.11));
+  border-bottom: 1px solid rgba(56, 189, 248, 0.28);
   backdrop-filter: blur(10px);
   flex-shrink: 0;
   z-index: 190;
 }
 
 .update-banner.ready {
-  background: linear-gradient(90deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.12));
-  border-bottom-color: rgba(16, 185, 129, 0.42);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.16), rgba(56, 189, 248, 0.10));
+  border-bottom-color: rgba(16, 185, 129, 0.40);
 }
 
 .update-banner-left {
@@ -6970,12 +7144,12 @@ body:not(.overlay-mode) .titlebar-center {
 }
 
 .update-banner-icon {
-  font-size: 13px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
 .update-banner-text {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-bright);
   white-space: nowrap;
@@ -6985,7 +7159,7 @@ body:not(.overlay-mode) .titlebar-center {
 
 .update-progress-wrap {
   width: 120px;
-  height: 5px;
+  height: 4px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
@@ -7008,17 +7182,17 @@ body:not(.overlay-mode) .titlebar-center {
 }
 
 .btn-update-install {
-  height: 22px;
+  height: 23px;
   padding: 0 10px;
   border-radius: var(--radius-xs);
-  border: 1px solid rgba(16, 185, 129, 0.6);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.30), rgba(14, 165, 233, 0.25));
+  border: 1px solid rgba(16, 185, 129, 0.58);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(14, 165, 233, 0.22));
   color: var(--text-bright);
   font-family: var(--font-ui);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 120ms ease, box-shadow 140ms ease, filter 140ms ease;
+  transition: box-shadow 140ms ease, filter 140ms ease;
 }
 
 .btn-update-install:hover {
@@ -7041,10 +7215,22 @@ body:not(.overlay-mode) .titlebar-center {
 }
 
 .btn-update-dismiss:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.10);
   color: var(--text-bright);
 }
 
-body.overlay-mode .update-banner {
+/* Garantit le masquage strict (0 px) lorsqu'aucune MAJ n'est présente ou après clic sur ✕ */
+.update-banner.hidden,
+.update-progress-wrap.hidden,
+.btn-update-install.hidden,
+.btn-update-pop-secondary.hidden,
+.update-popover.hidden,
+.update-trigger-label.hidden,
+.update-trigger-dot.hidden {
+  display: none !important;
+}
+
+body.overlay-mode .update-banner,
+body.overlay-mode .update-popover {
   display: none !important;
 }

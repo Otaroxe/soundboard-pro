@@ -1978,8 +1978,18 @@ function initAutoUpdater() {
   });
 
   autoUpdater.on('update-available', (info) => {
+    const nextVer = info?.version ? String(info.version).trim() : null;
+    if (!nextVer || nextVer === app.getVersion()) {
+      updaterState.status = 'not-available';
+      updaterState.availableVersion = null;
+      updaterState.percent = 0;
+      updaterState.error = null;
+      emitUpdaterState();
+      updateTrayMenu();
+      return;
+    }
     updaterState.status = 'available';
-    updaterState.availableVersion = info?.version || null;
+    updaterState.availableVersion = nextVer;
     updaterState.percent = 0;
     updaterState.error = null;
     emitUpdaterState();
@@ -1988,12 +1998,15 @@ function initAutoUpdater() {
 
   autoUpdater.on('update-not-available', () => {
     updaterState.status = 'not-available';
+    updaterState.availableVersion = null;
+    updaterState.percent = 0;
     updaterState.error = null;
     emitUpdaterState();
     updateTrayMenu();
   });
 
   autoUpdater.on('download-progress', (progress) => {
+    if (!updaterState.availableVersion || updaterState.availableVersion === app.getVersion()) return;
     updaterState.status = 'downloading';
     updaterState.percent = Math.max(0, Math.min(100, Number(progress?.percent) || 0));
     updaterState.transferredBytes = Number(progress?.transferred) || 0;
@@ -2002,8 +2015,18 @@ function initAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    const nextVer = info?.version ? String(info.version).trim() : updaterState.availableVersion;
+    if (!nextVer || nextVer === app.getVersion()) {
+      updaterState.status = 'not-available';
+      updaterState.availableVersion = null;
+      updaterState.percent = 0;
+      updaterState.error = null;
+      emitUpdaterState();
+      updateTrayMenu();
+      return;
+    }
     updaterState.status = 'downloaded';
-    updaterState.availableVersion = info?.version || updaterState.availableVersion;
+    updaterState.availableVersion = nextVer;
     updaterState.percent = 100;
     updaterState.error = null;
     emitUpdaterState();

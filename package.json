@@ -1,6 +1,6 @@
 {
   "name": "zero-config-gaming-soundboard",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Soundboard Gaming Zero-Config ultra-optimisée avec mixage DSP temps réel, auto-injection CoreAudio, capture loopback PC et raccourcis globaux bas-niveau.",
   "main": "main.js",
   "scripts": {

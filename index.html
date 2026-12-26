@@ -21,7 +21,7 @@
     <div class="titlebar-brand">
       <span class="titlebar-bolt">⚡</span>
       <span class="titlebar-name">SOUNDBOARD <span class="text-neon-cyan">PRO</span></span>
-      <button type="button" id="lbl-titlebar-version" class="titlebar-chip titlebar-version-btn" title="Cliquer pour vérifier les mises à jour GitHub">STUDIO 48KHZ • v2.0.0</button>
+      <span id="lbl-titlebar-version" class="titlebar-chip">STUDIO 48KHZ • v2.0.1</span>
     </div>
 
     <div class="titlebar-center">
@@ -42,6 +42,16 @@
         <span>🔔</span>
         <span class="tb-pill-text">OSD</span>
       </button>
+      <button type="button" id="btn-check-updates" class="btn-icon-hud btn-tb-icon btn-update-trigger" title="Mises à jour de Soundboard Pro">
+        <svg class="update-trigger-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+          <path d="M16 16h5v5" />
+        </svg>
+        <span id="update-trigger-label" class="update-trigger-label hidden">MAJ</span>
+        <span id="update-trigger-dot" class="update-trigger-dot hidden"></span>
+      </button>
       <button type="button" id="btn-theme-switcher" class="btn-icon-hud btn-tb-icon" title="Changer le thème visuel Studio">🎨</button>
       <button type="button" id="btn-overlay" class="btn-icon-hud btn-tb-icon" title="Mode Mini-Overlay Flottant (Épinglé au-dessus des jeux)">
         <span>📌</span>
@@ -59,18 +69,18 @@
     </div>
   </div>
 
-  <!-- BANDEAU SLIM AUTO-UPDATE GITHUB RELEASES -->
+  <!-- BANDEAU SLIM AUTO-UPDATE (VISIBLE UNIQUEMENT QUAND UNE NOUVELLE VERSION EXISTE) -->
   <div id="update-banner" class="update-banner hidden" role="status">
     <div class="update-banner-left">
-      <span id="update-banner-icon" class="update-banner-icon">🔄</span>
-      <span id="update-banner-text" class="update-banner-text">Mise à jour disponible</span>
+      <span id="update-banner-icon" class="update-banner-icon"></span>
+      <span id="update-banner-text" class="update-banner-text"></span>
       <div id="update-progress-wrap" class="update-progress-wrap hidden">
         <div id="update-progress-fill" class="update-progress-fill"></div>
       </div>
     </div>
     <div class="update-banner-actions">
       <button type="button" id="btn-update-install" class="btn-update-install hidden">⚡ Redémarrer &amp; Installer</button>
-      <button type="button" id="btn-update-dismiss" class="btn-update-dismiss" title="Masquer pour cette session">✕</button>
+      <button type="button" id="btn-update-dismiss" class="btn-update-dismiss" title="Masquer cette notification">✕</button>
     </div>
   </div>
 
@@ -1289,6 +1299,29 @@
   <!-- ==================================================================== -->
   <!-- POPOVER SÉLECTEUR DE THÈMES VISUELS STUDIO                           -->
   <!-- ==================================================================== -->
+  <div id="update-popover" class="update-popover hidden" role="dialog" aria-label="Mises à jour">
+    <div class="update-popover-header">
+      <span>Mises à jour</span>
+      <span id="lbl-update-pop-ver" class="update-pop-ver">v2.0.1</span>
+    </div>
+    <div class="update-popover-body">
+      <div class="update-pop-status-row">
+        <span id="update-pop-dot" class="update-pop-dot ok"></span>
+        <div class="update-pop-copy">
+          <strong id="lbl-update-pop-title">Soundboard Pro est à jour</strong>
+          <span id="lbl-update-pop-sub">Vérification automatique via GitHub Releases</span>
+        </div>
+      </div>
+      <div id="update-pop-progress-wrap" class="update-progress-wrap update-pop-progress hidden">
+        <div id="update-pop-progress-fill" class="update-progress-fill"></div>
+      </div>
+    </div>
+    <div class="update-popover-footer">
+      <button type="button" id="btn-update-pop-check" class="btn-update-pop-secondary">Vérifier maintenant</button>
+      <button type="button" id="btn-update-pop-install" class="btn-update-install hidden">⚡ Redémarrer &amp; Installer</button>
+    </div>
+  </div>
+
   <div id="theme-popover" class="theme-popover hidden">
     <div class="theme-popover-header">
       <span>🎨 Thèmes Studio</span>
