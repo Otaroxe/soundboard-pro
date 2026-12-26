@@ -2485,6 +2485,27 @@ body.low-resource-mode *::after {
   color: var(--text-muted);
 }
 
+.cat-pill[draggable="true"] {
+  cursor: grab;
+}
+
+.cat-pill[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.cat-pill.cat-dragging {
+  opacity: 0.45;
+  transform: scale(0.96);
+}
+
+.cat-pill.cat-drag-over-left {
+  box-shadow: -3px 0 0 0 var(--accent-azure), 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.cat-pill.cat-drag-over-right {
+  box-shadow: 3px 0 0 0 var(--accent-azure), 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
 .btn-add-tab {
   width: 24px;
   height: 24px;

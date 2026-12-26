@@ -1,4 +1,4 @@
-# ⚡ Soundboard Pro Studio (v2.0.3)
+# ⚡ Soundboard Pro Studio (v2.0.4)
 
 **Soundboard Gaming Zero-Config & Voice Changer Temps Réel (CoreAudio / WASAPI 48 kHz)** pour Windows 10/11 — fonctionne nativement sur **Discord** et en jeu sans aucun câble audio virtuel complexe à configurer.
 
@@ -6,10 +6,10 @@
 
 ## ⬇️ Téléchargement & Installation (Windows 10/11)
 
-👉 **[Télécharger la dernière version (`Soundboard-Pro-Setup-2.0.3.exe`)](https://github.com/Otaroxe/soundboard-pro/releases/latest)**
+👉 **[Télécharger la dernière version (`Soundboard-Pro-Setup-2.0.4.exe`)](https://github.com/Otaroxe/soundboard-pro/releases/latest)**
 
 ### Première installation (1 clic, sans droits Administrateur)
-1. Lance le fichier **`Soundboard-Pro-Setup-2.0.3.exe`**.
+1. Lance le fichier **`Soundboard-Pro-Setup-2.0.4.exe`**.
 2. Si Windows Defender SmartScreen affiche un écran bleu *« Windows a protégé votre ordinateur »* (normal pour une application indépendante non signée par un certificat commercial payant) :
    - Clique sur **« Informations complémentaires »**,
    - Puis sur **« Exécuter quand même »**.

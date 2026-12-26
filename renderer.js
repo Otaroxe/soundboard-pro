@@ -521,7 +521,7 @@ const state = {
   },
   updater: {
     status: 'idle',
-    currentVersion: '2.0.3',
+    currentVersion: '2.0.4',
     availableVersion: null,
     percent: 0,
     checkedAt: null,
@@ -534,6 +534,8 @@ const state = {
   overlayMode: false,
   draggingPadId: null,
   dragInsertAfter: false,
+  draggingCatId: null,
+  dragCatInsertAfter: false,
   configSaveTimer: null,
   spectrumColors: { start: '#22c55e', mid: '#38bdf8', end: '#818cf8' },
 
@@ -4361,6 +4363,11 @@ function renderCategories() {
       const pill = document.createElement('button');
       pill.className = `cat-pill ${state.activeCategory === cat.id ? 'active' : ''}`;
       pill.dataset.catId = cat.id;
+      const isReorderable = cat.id !== 'all';
+      pill.draggable = isReorderable;
+      if (isReorderable) {
+        pill.title = 'Glisser-déposer pour réorganiser • Clic droit pour modifier';
+      }
       pill.innerHTML = `
         <span>${cat.icon || '📁'}</span>
         <span>${cat.name}</span>
@@ -4376,6 +4383,55 @@ function renderCategories() {
         e.stopPropagation();
         openCategoryContextMenu(cat.id, e.clientX, e.clientY);
       });
+
+      if (isReorderable) {
+        pill.addEventListener('dragstart', (e) => {
+          state.draggingCatId = cat.id;
+          state.dragCatInsertAfter = false;
+          pill.classList.add('cat-dragging');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/x-soundboard-cat', cat.id);
+          }
+        });
+        pill.addEventListener('dragend', () => {
+          state.draggingCatId = null;
+          tabsContainer.querySelectorAll('.cat-pill').forEach((el) => {
+            el.classList.remove('cat-dragging', 'cat-drag-over-left', 'cat-drag-over-right');
+          });
+        });
+        pill.addEventListener('dragover', (e) => {
+          if (!state.draggingCatId || state.draggingCatId === cat.id) return;
+          e.preventDefault();
+          const rect = pill.getBoundingClientRect();
+          const insertAfter = e.clientX > rect.left + rect.width / 2;
+          state.dragCatInsertAfter = insertAfter;
+          pill.classList.toggle('cat-drag-over-left', !insertAfter);
+          pill.classList.toggle('cat-drag-over-right', insertAfter);
+        });
+        pill.addEventListener('dragleave', () => {
+          pill.classList.remove('cat-drag-over-left', 'cat-drag-over-right');
+        });
+        pill.addEventListener('drop', async (e) => {
+          const fromId = state.draggingCatId;
+          pill.classList.remove('cat-drag-over-left', 'cat-drag-over-right');
+          if (!fromId || fromId === cat.id) return;
+          e.preventDefault();
+          const cats = state.config.categories;
+          const fromIdx = cats.findIndex((c) => c.id === fromId);
+          const toIdx = cats.findIndex((c) => c.id === cat.id);
+          if (fromIdx < 0 || toIdx < 0) return;
+          const [moved] = cats.splice(fromIdx, 1);
+          const newTargetIdx = cats.findIndex((c) => c.id === cat.id);
+          const insertIdx = Math.max(1, state.dragCatInsertAfter ? newTargetIdx + 1 : newTargetIdx);
+          cats.splice(insertIdx, 0, moved);
+          state.draggingCatId = null;
+          await window.soundboardAPI?.saveConfig?.(state.config);
+          renderCategories();
+          pushMobileDeckState();
+        });
+      }
+
       tabsContainer.appendChild(pill);
     }
 
@@ -7792,7 +7848,7 @@ function renderUpdaterPopover() {
   const checkBtn = document.getElementById('btn-update-pop-check');
   const installBtn = document.getElementById('btn-update-pop-install');
 
-  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.3'}`;
+  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.4'}`;
   if (dotEl) dotEl.className = 'update-pop-dot';
 
   const hasRealUpdate = Boolean(st.availableVersion && st.availableVersion !== st.currentVersion);
