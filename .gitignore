@@ -1,0 +1,16 @@
+# Dépendances & Builds
+node_modules/
+dist/
+*.log
+
+# Données personnelles, sons privés & packs partagés
+data/
+storage/
+Partage-Amis/
+*.sbpack
+
+# Fichiers temporaires & lanceurs locaux
+*.bak
+*.tmp
+Soundboard.exe
+Lancer-Soundboard.bat

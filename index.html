@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' blob: data:; worker-src 'self' blob:;" />
+  <title>Soundboard Gaming Zero-Config — Pro Audio Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ==================================================================== -->
+  <!-- STRUCTURE 100VH CONTENEUR PRINCIPAL NATIVE                           -->
+  <!-- ==================================================================== -->
+  <div class="app-container">
+
+  <!-- ==================================================================== -->
+  <!-- BARRE DE TITRE FRAMELESS SUR-MESURE (HARDWARE STUDIO)                -->
+  <!-- ==================================================================== -->
+  <div id="custom-titlebar" class="custom-titlebar">
+    <div class="titlebar-brand">
+      <span class="titlebar-bolt">⚡</span>
+      <span class="titlebar-name">SOUNDBOARD <span class="text-neon-cyan">PRO</span></span>
+      <button type="button" id="lbl-titlebar-version" class="titlebar-chip titlebar-version-btn" title="Cliquer pour vérifier les mises à jour GitHub">STUDIO 48KHZ • v2.0.0</button>
+    </div>
+
+    <div class="titlebar-center">
+      <button type="button" id="btn-open-cmd-palette" class="btn-cmd-trigger" title="Ouvrir la Command Palette (Ctrl+Espace ou Ctrl+P)">
+        <span>🔍</span>
+        <span class="cmd-trigger-text">Recherche &amp; Commandes rapides...</span>
+        <kbd class="cmd-trigger-kbd">Ctrl+Espace</kbd>
+      </button>
+    </div>
+
+    <div class="titlebar-right">
+      <button type="button" id="btn-mobile-deck" class="btn-titlebar-pill" title="Ouvrir le Stream Deck Mobile Wi-Fi (QR Code)">
+        <span>📱</span>
+        <span class="tb-pill-text">Stream Deck</span>
+        <span id="mobile-clients-badge" class="mobile-clients-badge hidden">0</span>
+      </button>
+      <button type="button" id="btn-toggle-osd" class="btn-titlebar-pill" title="Activer/Désactiver la micro-notification In-Game OSD (Click-Through)">
+        <span>🔔</span>
+        <span class="tb-pill-text">OSD</span>
+      </button>
+      <button type="button" id="btn-theme-switcher" class="btn-icon-hud btn-tb-icon" title="Changer le thème visuel Studio">🎨</button>
+      <button type="button" id="btn-overlay" class="btn-icon-hud btn-tb-icon" title="Mode Mini-Overlay Flottant (Épinglé au-dessus des jeux)">
+        <span>📌</span>
+        <span class="hud-btn-text">Overlay</span>
+      </button>
+      <button type="button" id="btn-tray" class="btn-icon-hud btn-tb-icon" title="Réduire en arrière-plan (Mode 0% GPU / Performance FPS)">
+        <span>🔽</span>
+      </button>
+
+      <div class="win-caption-controls">
+        <button type="button" id="btn-win-min" class="btn-win-ctrl" title="Réduire">─</button>
+        <button type="button" id="btn-win-max" class="btn-win-ctrl" title="Agrandir / Restaurer">▢</button>
+        <button type="button" id="btn-win-close" class="btn-win-ctrl btn-win-close" title="Fermer">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BANDEAU SLIM AUTO-UPDATE GITHUB RELEASES -->
+  <div id="update-banner" class="update-banner hidden" role="status">
+    <div class="update-banner-left">
+      <span id="update-banner-icon" class="update-banner-icon">🔄</span>
+      <span id="update-banner-text" class="update-banner-text">Mise à jour disponible</span>
+      <div id="update-progress-wrap" class="update-progress-wrap hidden">
+        <div id="update-progress-fill" class="update-progress-fill"></div>
+      </div>
+    </div>
+    <div class="update-banner-actions">
+      <button type="button" id="btn-update-install" class="btn-update-install hidden">⚡ Redémarrer &amp; Installer</button>
+      <button type="button" id="btn-update-dismiss" class="btn-update-dismiss" title="Masquer pour cette session">✕</button>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- BARRE SUPÉRIEURE (HEADER & STATUS BAR GAMING PRO)                    -->
+  <!-- ==================================================================== -->
+  <header class="top-header">
+    <div class="header-left">
+      <!-- LOGO & BRANDING AVEC GLOW NÉON -->
+      <div class="brand-badge">
+        <div class="brand-icon-wrap">
+          <span class="brand-icon">⚡</span>
+          <div class="brand-glow"></div>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">
+            <span class="text-bold">SOUNDBOARD</span>
+            <span class="text-neon-cyan">PRO</span>
+          </div>
+          <div class="brand-sub">Zero-Config CoreAudio DSP</div>
+        </div>
+      </div>
+
+      <!-- INDICATEUR D'INJECTION NATIVE EN JEU (INTERACTIVE PILL AVEC LED PULSANTE) -->
+      <button id="btn-toggle-injection" class="injection-pill" title="Injection Micro Native 100% CoreAudio / WASAPI (Sans câble tiers)">
+        <span class="led-pulse"></span>
+        <span id="injection-btn-label" class="injection-label">🟢 INJECTION NATIVE : ACTIVE</span>
+      </button>
+
+      <!-- SÉLECTEURS PÉRIPHÉRIQUES COMPACTS -->
+      <div class="device-cluster">
+        <div class="device-select-box" title="Mon Micro Physique (Périphériques virtuels filtrés automatiquement)">
+          <span class="device-icon">🎙️</span>
+          <select id="select-mic" class="clean-select"></select>
+        </div>
+        <div class="device-select-box" title="Mon Casque (Monitoring garanti sans retour de voix)">
+          <span class="device-icon">🎧</span>
+          <select id="select-headphones" class="clean-select"></select>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTRE : INDICATEURS DE NIVEAUX DÉCOUPLÉS (DUAL VU-MÈTRES / SPECTRE FFT) -->
+    <div class="header-center">
+      <div class="dual-vu-panel" title="VU-mètres découplés / Analyseur Spectral FFT 32 bandes">
+        <div id="meter-view-vu" class="meter-view-vu">
+          <!-- VU-MÈTRE SOUNDBOARD (VERT ÉMERAUDE) -->
+          <div class="vu-channel-block">
+            <div class="vu-meta">
+              <span class="vu-title-label text-neon-emerald">🔊 SOUNDBOARD</span>
+              <span class="vu-track-tag tag-soundboard">PADS 70%</span>
+            </div>
+            <div class="vu-meter-track" id="vu-meter-soundboard">
+              <!-- Segments verts générés dynamiquement par renderer.js -->
+            </div>
+          </div>
+
+          <!-- VU-MÈTRE MICROPHONE (BLEU NÉON) -->
+          <div class="vu-channel-block">
+            <div class="vu-meta">
+              <span class="vu-title-label text-neon-cyan">🎙️ MICRO PHYSIQUE</span>
+              <span id="vu-mic-status-badge" class="vu-track-tag tag-mic-isolated">NATIF 48 kHz</span>
+            </div>
+            <div class="vu-meter-track" id="vu-meter-mic">
+              <!-- Segments bleus générés dynamiquement par renderer.js -->
+            </div>
+          </div>
+        </div>
+
+        <div id="meter-view-spectrum" class="meter-view-spectrum hidden">
+          <canvas id="header-spectrum-canvas" width="216" height="36"></canvas>
+          <span class="spectrum-tag">FFT 32B</span>
+        </div>
+
+        <button id="btn-toggle-meter-mode" class="btn-meter-mode-toggle" title="Basculer VU-Mètres / Analyseur Spectral FFT 32 bandes">📊</button>
+      </div>
+
+      <!-- MASTER VOLUME FADER -->
+      <div class="master-volume-box">
+        <span class="master-vol-icon">🔊</span>
+        <input type="range" id="rng-master-vol" min="0" max="200" step="1" value="90" title="Volume Master de la Soundboard" />
+        <span id="lbl-master-vol" class="master-vol-val">90%</span>
+      </div>
+    </div>
+
+    <!-- DROITE : PANIC BUTTON & COMMANDES FENÊTRE -->
+    <div class="header-right">
+      <!-- CONTRÔLES MINI-HUD OVERLAY (VISIBLES UNIQUEMENT EN MODE OVERLAY) -->
+      <div class="overlay-hud-controls">
+        <select id="select-overlay-category" class="overlay-cat-select" title="Catégorie Overlay"></select>
+        <div class="overlay-opacity-box" title="Opacité de la fenêtre Overlay">
+          <span>👁️</span>
+          <input type="range" id="rng-overlay-opacity" min="35" max="100" step="5" value="90" />
+          <span id="lbl-overlay-opacity" class="overlay-op-val">90%</span>
+        </div>
+      </div>
+
+      <!-- BOUTON D'URGENCE "KILL ALL" -->
+      <button id="btn-panic" class="btn-kill-all" title="Couper instantanément tous les sons en cours (Panic Button)">
+        <span class="kill-icon">🛑</span>
+        <span class="kill-text">KILL ALL</span>
+        <kbd id="panic-key-badge" class="keycap-badge">num0</kbd>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================================================================== -->
+  <!-- BARRE DE SANTÉ & DIAGNOSTIC AUDIO TEMPS RÉEL (HEADER SOUS-BARRE)    -->
+  <!-- ==================================================================== -->
+  <section class="diagnostic-health-bar" id="audio-health-bar">
+    <div class="health-badges-group">
+      <!-- Pastille 1: Micro Physique -->
+      <div id="badge-mic-health" class="health-badge status-ok" title="Microphone physique d'entrée voix">
+        <span class="badge-status-dot"></span>
+        <span class="badge-icon">🎙️</span>
+        <span class="badge-title">Micro :</span>
+        <span class="badge-val" id="val-mic-health">Détection...</span>
+      </div>
+
+      <!-- Pastille 2: Sortie Casque -->
+      <div id="badge-hp-health" class="health-badge status-ok" title="Sortie casque physique (Monitoring direct)">
+        <span class="badge-status-dot"></span>
+        <span class="badge-icon">🎧</span>
+        <span class="badge-title">Casque :</span>
+        <span class="badge-val" id="val-hp-health">Connecté (Sans Latence)</span>
+      </div>
+
+      <!-- Pastille 3: Injection Micro Native Discord/Jeu -->
+      <div id="badge-virtual-health" class="health-badge status-ok" title="Moteur d'injection natif CoreAudio / WASAPI / SteelSeries Sonar (Sans câble tiers)">
+        <span class="badge-status-dot"></span>
+        <span class="badge-icon">⚡</span>
+        <span class="badge-title">Injection Native :</span>
+        <span class="badge-val" id="val-virtual-health">Active (Sans câble tiers)</span>
+      </div>
+
+      <!-- Pastille 4: Raccourcis Clavier Globaux (Hook In-Game) -->
+      <div id="badge-hook-health" class="health-badge status-ok" title="Interception des touches en jeu (DirectX / Vulkan)">
+        <span class="badge-status-dot"></span>
+        <span class="badge-icon">⌨️</span>
+        <span class="badge-title">Raccourcis En Jeu :</span>
+        <span class="badge-val" id="val-hook-health">Hook WH_KEYBOARD_LL Actif</span>
+      </div>
+    </div>
+
+    <div class="health-actions-group">
+      <!-- 0. RÉGLAGES DISCORD RECOMMANDÉS (ANTI SON HACHÉ / KRISP) -->
+      <button id="btn-discord-settings" class="btn-toggle-hud btn-discord" title="Réglages Discord recommandés &amp; Boost Broadcast (corrige le son haché / étouffé)">
+        <svg class="discord-glyph" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M20.32 4.37A19.8 19.8 0 0 0 15.4 2.85a13.8 13.8 0 0 0-.63 1.29 18.4 18.4 0 0 0-5.53 0 12.6 12.6 0 0 0-.64-1.29 19.7 19.7 0 0 0-4.92 1.52C.53 9.05-.32 13.6.1 18.1a19.9 19.9 0 0 0 6.03 3.05c.49-.66.92-1.36 1.29-2.1a12.9 12.9 0 0 1-2.03-.97c.17-.12.34-.25.5-.38a14.2 14.2 0 0 0 12.2 0c.16.14.33.26.5.38-.65.39-1.33.71-2.04.98.37.73.8 1.43 1.29 2.09a19.8 19.8 0 0 0 6.04-3.05c.5-5.22-.84-9.73-3.56-13.73ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.2 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>
+        <span>⚙️ Réglages Discord Recommandés</span>
+      </button>
+      <!-- 1. BIP TEST MATÉRIEL (440 HZ) SANS FICHIER -->
+      <button id="btn-quick-tone-test" class="btn-toggle-hud btn-tone-test" title="Joue instantanément un bip 440 Hz (Note La) pour tester le matériel sans fichier">
+        <span>🔔</span>
+        <span>Bip Test Matériel</span>
+      </button>
+
+      <!-- 2. CONSOLE DE LOGS INTÉGRÉE -->
+      <button id="btn-toggle-log-console" class="btn-toggle-hud btn-log-toggle" title="Afficher/Masquer la console de logs en direct">
+        <span>📜</span>
+        <span>Logs</span>
+        <span id="log-counter-badge" class="log-badge-count hidden">0</span>
+      </button>
+
+      <!-- 3. SUITE DE TESTS & DIAGNOSTIC AUDIO -->
+      <button id="btn-run-full-audit" class="btn-toggle-hud btn-audit" title="Lancer la Suite de 5 Tests Automatisés &amp; le Diagnostic QA">
+        <span>🩺</span>
+        <span>Tests &amp; Diagnostic</span>
+      </button>
+
+      <!-- 4. TOGGLE SCHÉMA DE ROUTAGE & TESTS -->
+      <button id="btn-toggle-routing-studio" class="btn-toggle-hud" title="Afficher/Masquer le schéma interactif et le banc de test">
+        <span>🔀</span>
+        <span id="lbl-toggle-routing">Schéma</span>
+        <span class="toggle-arrow" id="arrow-toggle-routing">▾</span>
+      </button>
+
+      <!-- 5. IMPORT / EXPORT PACKS (.SBPACK) -->
+      <button id="btn-import-pack" class="btn-toggle-hud btn-pack-action" title="Importer un Pack Soundboard (.sbpack)">
+        <span>📥</span>
+        <span>Importer</span>
+      </button>
+      <button id="btn-export-pack" class="btn-toggle-hud btn-pack-action" title="Exporter toute la Soundboard en Pack (.sbpack)">
+        <span>📦</span>
+        <span>Exporter</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================================================================== -->
+  <!-- STUDIO INTERACTIF DE ROUTAGE AUDIO & BANC DE TEST (COLLAPSIBLE)      -->
+  <!-- ==================================================================== -->
+  <section id="routing-studio-panel" class="routing-studio-panel">
+    <!-- GAUCHE : SCHÉMA VISUEL INTERACTIF DU ROUTAGE AUDIO (4 BLOCS NATIFS) -->
+    <div class="routing-flow-diagram">
+      <div class="flow-header">
+        <div class="flow-title-row">
+          <span class="flow-icon">⚡</span>
+          <span class="flow-title">FLUX SONORE &amp; INJECTION NATIVE COREAUDIO</span>
+          <span class="flow-badge-spec">PCM 48 kHz &bull; &lt;3ms Latence</span>
+        </div>
+        <div class="flow-legend-info" id="flow-mode-legend">
+          <span class="legend-dot green"></span>
+          <span>🟢 Injection Native Active (Sans câble tiers)</span>
+        </div>
+      </div>
+
+      <!-- CONTENEUR DU FLUX ET DES CÂBLES SVG -->
+      <div class="audio-flow-container" id="audioFlowContainer" style="position: relative;">
+        <!-- Calque SVG de câblage dynamique -->
+        <svg class="patch-cables-layer" id="patchCablesLayer" aria-hidden="true">
+          <defs>
+            <!-- Filtre Glow subtil -->
+            <filter id="cableGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="2.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <!-- Dégradé dynamique du signal -->
+            <linearGradient id="signalGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.3" />
+              <stop offset="50%" stop-color="#00F0FF" stop-opacity="1" />
+              <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.3" />
+            </linearGradient>
+          </defs>
+
+          <!-- Paires de chemins : Câble de base (sombre) + Flux pulsé (animé) -->
+          <g id="cablesGroup"></g>
+        </svg>
+
+        <div class="flow-nodes-track">
+          <!-- BLOC 1 : MON MICRO PHYSIQUE -->
+          <div class="flow-node" id="node-mic">
+            <div class="node-badge-icon">🎙️</div>
+            <div class="node-body">
+              <span class="node-label">Mon Micro Physique</span>
+              <span class="node-sub" id="flow-lbl-mic-name">Sélection auto...</span>
+              <div class="node-meter-mini" title="Jauge de niveau micro physique en direct">
+                <div class="mini-fill" id="meter-fill-mic"></div>
+              </div>
+            </div>
+            <div class="port-anchor port-out" id="port-mic-out" title="Sortie Micro Physique"></div>
+          </div>
+
+          <!-- CONNECTEUR 1 (COMPATIBILITÉ RESPONSIVE) -->
+          <div class="flow-connector" id="conn-mic-dsp">
+            <div class="flow-line"></div>
+            <div class="flow-pulse" id="pulse-mic"></div>
+          </div>
+
+          <!-- BLOC 2 : TRAITEMENT & MIXEUR DSP -->
+          <div class="flow-node node-hub" id="node-mixer">
+            <div class="port-anchor port-in" id="port-mixer-in" title="Entrée Traitement &amp; Mixeur DSP"></div>
+            <div class="node-badge-icon">🎛️</div>
+            <div class="node-body">
+              <span class="node-label">Traitement &amp; Mixeur DSP</span>
+              <span class="node-sub" id="flow-lbl-dsp-state">Noise Gate &bull; Auto-Ducking</span>
+              <span class="node-limiter-tag">Limiteur -1.0 dBFS</span>
+              <div class="node-pads-indicator">
+                <span class="pads-tag">🔊 PADS</span>
+                <div class="node-meter-mini"><div class="mini-fill" id="meter-fill-pads"></div></div>
+              </div>
+            </div>
+            <div class="mixer-ports-out">
+              <div class="port-anchor port-out" id="port-mixer-out-casque" title="Sortie Mon Casque (Monitoring)"></div>
+              <div class="port-anchor port-out" id="port-mixer-out-broadcast" title="Sortie Injection Micro Native"></div>
+            </div>
+          </div>
+
+          <!-- BRANCHEMENT SORTIES DOUBLE BUS -->
+          <div class="flow-branch-split">
+            <!-- BLOC 3 (SORTIE 1) : MON CASQUE (MONITORING) -->
+            <div class="flow-branch-arm branch-headphone">
+              <div class="flow-branch-connector">
+                <div class="flow-line"></div>
+                <div class="flow-pulse" id="pulse-hp"></div>
+              </div>
+              <div class="flow-node node-output" id="node-hp">
+                <div class="port-anchor port-in" id="port-casque-in" title="Entrée Mon Casque (Monitoring)"></div>
+                <div class="node-badge-icon">🎧</div>
+                <div class="node-body">
+                  <div class="node-out-header">
+                    <span class="node-label">Mon Casque (Monitoring)</span>
+                    <span class="out-tag tag-zero-echo">Zéro Retour Voix</span>
+                  </div>
+                  <span class="node-sub" id="flow-lbl-hp-name">Écoute locale des pads uniquement</span>
+                  <div class="node-inline-controls">
+                    <span class="ctrl-icon">🔊</span>
+                    <input type="range" id="flow-rng-hp-vol" min="0" max="100" value="100" class="mini-fader" title="Volume d'écoute locale des pads" />
+                    <button id="flow-btn-mute-hp" class="mini-mute-btn" title="Couper l'écoute locale casque">MUTE</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- BLOC 4 (SORTIE 2) : DISCORD / JEUX -->
+            <div class="flow-branch-arm branch-broadcast">
+              <div class="flow-branch-connector">
+                <div class="flow-line"></div>
+                <div class="flow-pulse" id="pulse-out"></div>
+              </div>
+              <div class="flow-node node-output node-broadcast" id="node-broadcast">
+                <div class="port-anchor port-in" id="port-broadcast-in" title="Entrée Discord / Jeux"></div>
+                <div class="node-badge-icon">⚡</div>
+                <div class="node-body">
+                  <div class="node-out-header">
+                    <span class="node-label">Discord / Jeux (Canal Virtuel)</span>
+                    <span class="out-tag" id="tag-broadcast-status">Attente Canal</span>
+                  </div>
+
+                  <!-- SÉLECTEUR DE SORTIE VIRTUELLE POUR DISCORD / JEUX -->
+                  <div class="node-inline-controls" title="Périphérique d'injection vers Discord (SteelSeries Sonar - Microphone)">
+                    <span class="ctrl-icon">📡</span>
+                    <select id="broadcastOutputSelect" class="flow-device-select" title="Injection directe vers le microphone Discord (SteelSeries Sonar - Microphone)">
+                      <option value="" disabled selected>⚡ SteelSeries Sonar - Microphone (Direct Discord)</option>
+                    </select>
+                    <button id="flow-btn-mute-broadcast" class="mini-mute-btn" title="Couper l'envoi vers Discord">MUTE</button>
+                    <!-- ROUTEUR AUDIO BROADCAST ISOLÉ (SINK VIRTUEL DISCORD / JEUX SANS AUCUN ÉCHO CASQUE) -->
+                    <audio id="hiddenBroadcastRouter" muted="true" style="display:none;"></audio>
+                  </div>
+                  <span class="node-sub text-emerald" id="flow-lbl-broadcast-name">⚡ SteelSeries Sonar - Microphone</span>
+
+                  <!-- TOGGLE MIC PASSTHROUGH (RELAYER MA VOIX) : DÉSACTIVÉ PAR DÉFAUT -->
+                  <div class="node-inline-controls passthrough-control-row" title="Relayer votre voix physique dans le canal virtuel (Désactivé par défaut pour éviter tout écho)">
+                    <label class="passthrough-toggle-label" for="chk-mic-passthrough">
+                      <input type="checkbox" id="chk-mic-passthrough" />
+                      <span class="passthrough-text">Relayer ma voix (Mic Passthrough)</span>
+                    </label>
+                    <span id="lbl-passthrough-state" class="badge-pill-off">OFF</span>
+                  </div>
+
+                  <!-- VU-MÈTRE EN DIRECT DU CANAL DISCORD / JEUX -->
+                  <div class="node-meter-mini" title="VU-mètre temps réel du canal Discord / Jeux">
+                    <div class="mini-fill" id="meter-fill-native-inject"></div>
+                  </div>
+
+                  <!-- CONTRÔLE DE VOLUME SOUNDBOARD VERS DISCORD -->
+                  <div class="node-inline-controls" title="Volume Soundboard envoyé à Discord (70% par défaut)">
+                    <span class="ctrl-label-mini">Volume Soundboard</span>
+                    <input type="range" id="flow-rng-sb-vol" min="0" max="150" step="1" value="70" class="mini-fader" />
+                    <span id="flow-lbl-sb-vol" class="mini-boost-val">70%</span>
+                  </div>
+
+                  <!-- CONTRÔLE DE VOLUME VOIX VERS DISCORD (SI PASSTHROUGH ACTIVÉ) -->
+                  <div class="node-inline-controls" id="row-voice-vol" title="Volume de votre voix vers Discord (actif uniquement si Mic Passthrough est ON)">
+                    <span class="ctrl-label-mini">Volume Voix</span>
+                    <input type="range" id="flow-rng-voice-vol" min="0" max="150" step="1" value="100" class="mini-fader" />
+                    <span id="flow-lbl-voice-vol" class="mini-boost-val">100%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DROITE : BANC DE TEST MICRO & SONS + DOUBLE VU-MÈTRE VERTICAL -->
+    <div class="routing-test-bench">
+      <div class="test-bench-header">
+        <span class="bench-icon">🧪</span>
+        <span class="bench-title">TEST MICRO &amp; SONS</span>
+      </div>
+
+      <div class="test-bench-body">
+        <div class="test-actions-col">
+          <!-- BOUTON JOUER UN SON TEST -->
+          <button id="btn-play-test-chime" class="btn-test-action" title="Joue un carillon mélodique 48kHz dans votre casque ET sur l'injection micro native">
+            <span class="test-action-icon">🔊</span>
+            <span class="test-action-text">
+              <strong>Jouer un son test</strong>
+              <small>Carillon Casque + Injection</small>
+            </span>
+          </button>
+
+          <!-- BOUTON LOOPBACK TEST (3 SECONDES) -->
+          <button id="btn-loopback-test" class="btn-test-action btn-loopback-action" title="Enregistre 3 secondes du mix d'injection native et le rejoue dans votre casque pour vérifier ce que vos amis entendent">
+            <span class="pill-rec-dot"></span>
+            <span class="test-action-text" id="lbl-loopback-test">
+              <strong>Tester ce que mes amis entendent</strong>
+              <small>Enregistre &amp; rejoue 3s</small>
+            </span>
+          </button>
+        </div>
+
+        <!-- DUAL VU-MÈTRES VERTICAUX TEMPS RÉEL -->
+        <div class="dual-vertical-vu-box">
+          <!-- VU VERTICAL ENTRÉE MICRO -->
+          <div class="vu-vert-channel">
+            <div class="vu-vert-track">
+              <div class="vu-vert-fill cyan" id="vu-vert-bar-mic" style="height: 0%;"></div>
+            </div>
+            <span class="vu-vert-label">Micro Physique</span>
+            <span class="vu-vert-val" id="vu-vert-val-mic">-inf dB</span>
+          </div>
+
+          <!-- VU VERTICAL SORTIE INJECTION NATIVE -->
+          <div class="vu-vert-channel">
+            <div class="vu-vert-track">
+              <div class="vu-vert-fill emerald" id="vu-vert-bar-out" style="height: 0%;"></div>
+            </div>
+            <span class="vu-vert-label">Injection Native</span>
+            <span class="vu-vert-val" id="vu-vert-val-out">-inf dB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================================================================== -->
+  <!-- BARRE DSP RÉTRACTABLE (NOISE GATE, AUTO-DUCKING, LIMITER)            -->
+  <!-- ==================================================================== -->
+  <section class="dsp-bar">
+    <div class="dsp-item">
+      <label class="switch-toggle" title="Coupe le souffle du microphone quand vous ne parlez pas">
+        <input type="checkbox" id="chk-noise-gate" checked />
+        <span class="slider-round"></span>
+      </label>
+      <span class="dsp-label">Noise Gate</span>
+      <input type="range" id="rng-gate-threshold" min="-65" max="-18" step="1" value="-45" class="dsp-mini-range" />
+      <span id="lbl-gate-threshold" class="dsp-tag">-45 dB</span>
+      <span id="led-gate-state" class="state-dot" title="Ouvert / Fermé"></span>
+    </div>
+
+    <div class="dsp-separator"></div>
+
+    <div class="dsp-item">
+      <label class="switch-toggle" title="Atténue automatiquement le son des pads dès que vous parlez dans le micro">
+        <input type="checkbox" id="chk-auto-ducking" checked />
+        <span class="slider-round"></span>
+      </label>
+      <span class="dsp-label">Auto-Ducking</span>
+      <input type="range" id="rng-ducking-amount" min="10" max="85" step="5" value="65" class="dsp-mini-range" />
+      <span id="lbl-ducking-amount" class="dsp-tag">-65%</span>
+      <span id="led-ducking-state" class="state-dot ducking" title="Actif quand vous parlez"></span>
+    </div>
+
+    <div class="dsp-separator"></div>
+
+    <div class="dsp-item">
+      <label class="switch-toggle" title="Empêche toute saturation ou distorsion même en spammant les sons">
+        <input type="checkbox" id="chk-hard-limiter" checked />
+        <span class="slider-round"></span>
+      </label>
+      <span class="dsp-label">Limiteur Brickwall</span>
+      <span class="limiter-badge">-1.0 dBFS</span>
+    </div>
+
+    <div class="dsp-separator"></div>
+
+    <div class="dsp-item">
+      <span class="dsp-label">Gain Voix</span>
+      <input type="range" id="rng-mic-gain" min="0" max="200" step="1" value="100" class="dsp-mini-range" />
+      <span id="lbl-mic-gain" class="dsp-tag">100%</span>
+    </div>
+
+    <div class="dsp-separator"></div>
+
+    <div class="dsp-item dsp-voice-fx-item">
+      <span class="dsp-label">🎙️ Voix Live</span>
+      <select id="select-live-voice-fx" class="dsp-fx-select" title="Effet vocal temps réel appliqué au micro et diffusé automatiquement sur Discord">
+        <option value="none">🎙️ Naturel (Off)</option>
+        <optgroup label="Personnages &amp; Pitch">
+          <option value="demon">👹 Démon</option>
+          <option value="giant">🗿 Titan / Géant</option>
+          <option value="vader">🖤 Seigneur Sith</option>
+          <option value="monster">👾 Monstre Abyssal</option>
+          <option value="helium">🎈 Hélium</option>
+          <option value="anime">🌸 Voix Aiguë / Pixie</option>
+        </optgroup>
+        <optgroup label="Sci-Fi, Synthé &amp; Rétro">
+          <option value="robot">🤖 Robot Classique</option>
+          <option value="cyborg">🦾 Cyborg / Vocoder</option>
+          <option value="alien">👽 Alien UFO</option>
+          <option value="arcade">🕹️ 8-Bit Arcade</option>
+        </optgroup>
+        <optgroup label="Radio, Tactique &amp; Comms">
+          <option value="radio">📻 Talkie-Walkie</option>
+          <option value="telephone">☎️ Téléphone Vintage</option>
+          <option value="megaphone">📢 Mégaphone</option>
+          <option value="intercom">🛫 Intercom Pilote</option>
+        </optgroup>
+        <optgroup label="Espaces &amp; Ambiances RP">
+          <option value="reverb">🌌 Cathédrale</option>
+          <option value="cave">🦇 Grotte Profonde</option>
+          <option value="ghost">👻 Fantôme Spectral</option>
+        </optgroup>
+      </select>
+      <button type="button" id="badge-voice-discord" class="voice-discord-badge" title="S'active automatiquement sur tous vos Jeux &amp; Discord dès qu'un effet Voix Live est choisi">📡 Auto</button>
+      <button type="button" id="btn-voice-self-monitor" class="btn-dsp-mini" title="Écouter ma voix modifiée dans mon casque">🎧 M'entendre</button>
+      <input type="text" id="inp-voice-fx-shortcut" class="dsp-shortcut-input" readonly placeholder="Touche FX" data-capture-label="⌨️ Touche..." title="Cliquez pour assigner une touche globale (Jeux, Discord, AZERTY ù/²/&lt;/F1-F12/Pavé num.). Retour Arrière ou Clic droit pour effacer." />
+    </div>
+
+    <div class="dsp-telemetry-badge">
+      <span class="telemetry-dot"></span>
+      <span>DSP Core 48 kHz / &lt;3ms</span>
+    </div>
+  </section>
+
+  <!-- ==================================================================== -->
+  <!-- BARRE D'OUTILS SECONDAIRE & FILTRES RAPIDES                          -->
+  <!-- ==================================================================== -->
+  <section class="secondary-toolbar">
+    <!-- ONGLETS DE CATÉGORIES / PROFILS DE JEUX -->
+    <div class="categories-wrapper">
+      <div id="category-tabs" class="category-tabs">
+        <!-- Les catégories sont générées dynamiquement -->
+      </div>
+      <button id="btn-add-category" class="btn-add-tab" title="Créer une nouvelle catégorie">+</button>
+    </div>
+
+    <!-- ACTIONS RAPIDES : TRI, FAVORIS, RECHERCHE & ENREGISTREMENTS 1-CLIC -->
+    <div class="toolbar-right">
+      <div class="toolbar-sort-cluster">
+        <button id="btn-filter-favorites" class="btn-filter-fav" title="Afficher uniquement les pads favoris">
+          <span>⭐</span>
+          <span id="lbl-fav-count" class="fav-count-pill">0</span>
+        </button>
+        <select id="select-sort-pads" class="sort-select" title="Ordre de tri des pads">
+          <option value="custom">🔀 Ordre perso</option>
+          <option value="most-played">🔥 Plus joués</option>
+          <option value="name">🔤 Nom (A–Z)</option>
+          <option value="shortcut">⌨️ Raccourci</option>
+        </select>
+        <button type="button" id="btn-auto-palette" class="btn-filter-fav" title="Auto-coloriser harmonieusement les pads (Palette Néon)">🌈</button>
+        <div class="density-segmented" title="Densité de la grille Launchpad (ou Ctrl + Molette)">
+          <button type="button" id="btn-density-sm" class="density-btn" data-density="sm">S</button>
+          <button type="button" id="btn-density-md" class="density-btn active" data-density="md">M</button>
+          <button type="button" id="btn-density-lg" class="density-btn" data-density="lg">L</button>
+        </div>
+      </div>
+
+      <div class="search-field">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="search-pads" placeholder="Rechercher (Nom, Raccourci, Catégorie)..." autocomplete="off" />
+        <kbd class="shortcut-hint">Ctrl K</kbd>
+        <button id="btn-clear-search" class="btn-clear-icon hidden">✕</button>
+      </div>
+
+      <div class="quick-record-buttons">
+        <button id="btn-rec-mic" class="btn-record-action btn-rec-voice" title="Enregistrer un nouveau son avec votre micro et des filtres vocaux (Pitch, Robot, Radio, Reverb)">
+          <span class="rec-dot"></span>
+          <span>Enregistrer Voix</span>
+        </button>
+
+        <button id="btn-rec-desktop" class="btn-record-action btn-rec-pc" title="Capturer en 1 clic n'importe quel son qui passe sur le PC (YouTube, Discord, Jeu)">
+          <span class="rec-icon">🖥️</span>
+          <span>Capturer Son PC</span>
+        </button>
+
+        <button type="button" id="btn-batch-import" class="btn-record-action" title="Importer un lot de fichiers audio d'un seul coup">
+          <span>📂</span>
+          <span>Multi-Import</span>
+        </button>
+
+        <button id="btn-add-pad" class="btn-action-primary" title="Créer un nouveau slot de Pad vide">
+          <span>➕</span>
+          <span>Nouveau Pad</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================================================================== -->
+  <!-- GRILLE CENTRALE DES PADS DE LA SOUNDBOARD                            -->
+  <!-- ==================================================================== -->
+  <main class="grid-container pads-scroll-wrapper">
+    <div id="pads-grid" class="pads-grid">
+      <!-- Les cartes de pads sont injectées par renderer.js -->
+    </div>
+  </main>
+
+  <!-- ==================================================================== -->
+  <!-- DOCK INFÉRIEUR D'ACTIVITÉ EN DIRECT (MINI-MIXER DES SONS EN COURS)   -->
+  <!-- ==================================================================== -->
+  <aside id="activity-dock" class="activity-dock hidden">
+    <div class="dock-header">
+      <div class="dock-title">
+        <span class="pulse-indicator"></span>
+        <span class="dock-heading">LECTURE EN COURS</span>
+        <span id="dock-count" class="dock-badge">0</span>
+      </div>
+      <div class="dock-volume-box" title="Volume Master Soundboard">
+        <span>🔊</span>
+        <input type="range" id="rng-dock-master-vol" min="0" max="200" step="1" value="90" />
+        <span id="lbl-dock-master-vol" class="dock-vol-val">90%</span>
+      </div>
+      <button type="button" id="btn-dock-crossfade" class="btn-dock-crossfade" title="Activer le fondu enchaîné automatique entre les musiques">🔀 Crossfade</button>
+      <button id="btn-dock-kill-all" class="dock-kill-btn">Couper Tout (Panic)</button>
+    </div>
+    <div id="dock-list" class="dock-list">
+      <!-- Cartes de sons en cours de lecture injectées ici -->
+    </div>
+  </aside>
+
+  </div> <!-- /.app-container (Layout 100vh verrouillé) -->
+
+  <!-- ==================================================================== -->
+  <!-- MODAL : STUDIO D'ÉDITION & WAVEFORM TRIMMER FLOTTANT                 -->
+  <!-- ==================================================================== -->
+  <div id="studio-modal" class="modal-overlay hidden">
+    <div class="modal-card studio-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow">🎙️</div>
+          <div>
+            <h2 id="studio-modal-title">Studio d'Enregistrement &amp; Découpe d'Onde</h2>
+            <p class="modal-subtitle">Enregistrement haute fidélité 48 kHz avec filtres temps réel et découpe magnétique.</p>
+          </div>
+        </div>
+        <button id="btn-close-studio" class="btn-modal-close" title="Fermer">✕</button>
+      </div>
+
+      <!-- SÉLECTEUR DE SOURCE -->
+      <div class="source-segmented-control">
+        <button id="tab-source-mic" class="seg-btn active">
+          🎙️ Microphone Physique (+ Effets Vocaux DSP)
+        </button>
+        <button id="tab-source-desktop" class="seg-btn">
+          🖥️ Son du Système (Desktop Audio Loopback)
+        </button>
+      </div>
+
+      <!-- EFFETS VOCAUX MICROPHONE -->
+      <div id="studio-fx-bar" class="fx-toolbar">
+        <div class="fx-pills-cluster">
+          <span class="fx-section-label">Filtre Vocal :</span>
+          <div class="fx-pills">
+            <button class="fx-pill active" data-fx="none">Naturel</button>
+            <button class="fx-pill" data-fx="demon">👹 Démon</button>
+            <button class="fx-pill" data-fx="vader">🖤 Sith</button>
+            <button class="fx-pill" data-fx="helium">🎈 Hélium</button>
+            <button class="fx-pill" data-fx="robot">🤖 Robot</button>
+            <button class="fx-pill" data-fx="cyborg">🦾 Cyborg</button>
+            <button class="fx-pill" data-fx="alien">👽 Alien</button>
+            <button class="fx-pill" data-fx="arcade">🕹️ 8-Bit</button>
+            <button class="fx-pill" data-fx="radio">📻 Radio</button>
+            <button class="fx-pill" data-fx="telephone">☎️ Tél.</button>
+            <button class="fx-pill" data-fx="megaphone">📢 Méga</button>
+            <button class="fx-pill" data-fx="reverb">🌌 Cathédrale</button>
+            <button class="fx-pill" data-fx="cave">🦇 Grotte</button>
+            <button class="fx-pill" data-fx="ghost">👻 Fantôme</button>
+          </div>
+        </div>
+
+        <div class="fx-pitch-box">
+          <span class="fx-section-label">Pitch Shift :</span>
+          <input type="range" id="rng-studio-pitch" min="0.5" max="2.0" step="0.05" value="1.0" class="fx-pitch-range" />
+          <span id="lbl-studio-pitch" class="pitch-val">1.00x</span>
+        </div>
+      </div>
+
+      <!-- BANNIÈRE CONSEIL POUR LE LOOPBACK PC -->
+      <div id="studio-desktop-info" class="desktop-capture-banner hidden">
+        <span class="info-icon">💡</span>
+        <span><strong>Capture Directe PC :</strong> Lancez la vidéo, le jeu ou Discord puis cliquez sur <em>Démarrer la Capture</em>. Tout le son du PC sera enregistré sans perte.</span>
+      </div>
+
+      <!-- CANVAS HAUTE PRÉCISION WAVEFORM TRIMMER -->
+      <div class="waveform-container">
+        <canvas id="waveform-canvas" width="940" height="210"></canvas>
+        <div class="trim-legend-bar">
+          <span id="lbl-trim-start" class="time-readout">Début : 00:00.000</span>
+          <span id="lbl-trim-duration" class="time-readout time-active">Sélection : 00:00.000</span>
+          <div class="waveform-zoom-controls">
+            <span id="lbl-waveform-zoom" class="zoom-pill">1.0x</span>
+            <button type="button" id="btn-studio-zoom-reset" class="btn-zoom-reset hidden" title="Réinitialiser le zoom (1.0x)">↺ Reset Zoom</button>
+          </div>
+          <span id="lbl-trim-end" class="time-readout">Fin : 00:00.000</span>
+        </div>
+      </div>
+
+      <!-- SLIDERS MAGNÉTIQUES TRIM IN / TRIM OUT -->
+      <div class="trim-controls-row">
+        <div class="trim-field">
+          <div class="trim-field-header">
+            <span>✂️ Découpe Début (Trim In)</span>
+          </div>
+          <input type="range" id="rng-trim-start" min="0" max="1000" value="0" class="trim-range" />
+        </div>
+        <div class="trim-field">
+          <div class="trim-field-header">
+            <span>✂️ Découpe Fin (Trim Out)</span>
+          </div>
+          <input type="range" id="rng-trim-end" min="0" max="1000" value="1000" class="trim-range" />
+        </div>
+      </div>
+
+      <!-- TRANSPORT BAR : ENREGISTRER / ÉCOUTER / NORMALISER -->
+      <div class="transport-toolbar">
+        <div class="transport-actions-left">
+          <button id="btn-studio-record" class="btn-transport-record">
+            <span class="record-pulse-icon"></span>
+            <span class="record-text">Démarrer l'Enregistrement</span>
+          </button>
+          <button id="btn-studio-preview" class="btn-transport-secondary" disabled>
+            ▶ Play Sélection
+          </button>
+          <button id="btn-studio-stop-preview" class="btn-transport-secondary hidden">
+            ⏹ Stop
+          </button>
+          <button id="btn-studio-auto-trim" class="btn-transport-secondary" disabled title="Détecte et retire automatiquement les silences au début et à la fin">
+            ✂️ Auto-Trim Silence
+          </button>
+          <button id="btn-studio-normalize" class="btn-transport-secondary" disabled title="Normalise la crête sonore à -0.5 dBFS">
+            ⚡ Auto-Normalize
+          </button>
+        </div>
+
+        <div class="transport-actions-right">
+          <label class="custom-checkbox">
+            <input type="checkbox" id="chk-auto-normalize-save" checked />
+            <span class="checkmark"></span>
+            <span>Auto-Normalize à la sauvegarde</span>
+          </label>
+          <select id="select-save-format" class="format-dropdown">
+            <option value="wav">WAV 48kHz 16-bit (Studio Master)</option>
+            <option value="webm">WebM Opus (Compressé)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- ASSIGNATION ET ENREGISTREMENT SUR PAD -->
+      <div class="studio-assignment-row">
+        <div class="assign-field flex-2">
+          <label for="inp-studio-pad-name">Nom du Son :</label>
+          <input type="text" id="inp-studio-pad-name" value="Nouveau Son Capturé" class="modal-input" />
+        </div>
+        <div class="assign-field flex-2">
+          <label for="select-studio-target-pad">Assigner au Pad :</label>
+          <select id="select-studio-target-pad" class="modal-select"></select>
+        </div>
+        <div class="assign-field flex-1">
+          <label for="inp-studio-shortcut">Raccourci :</label>
+          <input type="text" id="inp-studio-shortcut" placeholder="Cliquez..." readonly class="modal-input key-cap-input" />
+        </div>
+        <button id="btn-studio-save" class="btn-assign-save" disabled>
+          💾 Sauvegarder sur le Pad
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL : CONFIGURATION DÉTAILLÉE D'UN PAD (INSPECTEUR)                -->
+  <!-- ==================================================================== -->
+  <div id="pad-modal" class="modal-overlay hidden">
+    <div class="modal-card pad-config-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow">⚙️</div>
+          <h2>Configuration du Pad</h2>
+        </div>
+        <button id="btn-close-pad-modal" class="btn-modal-close" title="Fermer">✕</button>
+      </div>
+
+      <div class="pad-form-grid">
+        <div class="form-group">
+          <label for="edit-pad-name">Nom du Pad</label>
+          <input type="text" id="edit-pad-name" class="modal-input" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-category">Profil / Catégorie</label>
+          <select id="edit-pad-category" class="modal-select"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-emoji">Icône Emoji</label>
+          <div class="emoji-picker-group">
+            <input type="text" id="edit-pad-emoji" maxlength="4" class="modal-input emoji-box" />
+            <div class="emoji-palette">
+              <button type="button" class="emoji-chip">📻</button>
+              <button type="button" class="emoji-chip">💥</button>
+              <button type="button" class="emoji-chip">🚨</button>
+              <button type="button" class="emoji-chip">📢</button>
+              <button type="button" class="emoji-chip">🗿</button>
+              <button type="button" class="emoji-chip">🏆</button>
+              <button type="button" class="emoji-chip">🔊</button>
+              <button type="button" class="emoji-chip">🌌</button>
+              <button type="button" class="emoji-chip">🔥</button>
+              <button type="button" class="emoji-chip">💀</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-color">Couleur Néon</label>
+          <div class="color-picker-group">
+            <input type="color" id="edit-pad-color" value="#00f0ff" class="native-color-input" />
+            <div class="color-palette">
+              <button type="button" class="swatch-chip" data-color="#00f0ff" style="background:#00f0ff" title="Cyan"></button>
+              <button type="button" class="swatch-chip" data-color="#8a2be2" style="background:#8a2be2" title="Violet"></button>
+              <button type="button" class="swatch-chip" data-color="#00e676" style="background:#00e676" title="Émeraude"></button>
+              <button type="button" class="swatch-chip" data-color="#ffb300" style="background:#ffb300" title="Ambre"></button>
+              <button type="button" class="swatch-chip" data-color="#ff3366" style="background:#ff3366" title="Crimson"></button>
+              <button type="button" class="swatch-chip" data-color="#ff007f" style="background:#ff007f" title="Rose"></button>
+              <button type="button" class="swatch-chip" data-color="#0070f3" style="background:#0070f3" title="Bleu"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group full-width">
+          <label>Mode de Lecture Audio</label>
+          <div class="segmented-mode-selector">
+            <label class="mode-pill">
+              <input type="radio" name="playback-mode" value="overlap" />
+              <span>Overlap (Spam)</span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="playback-mode" value="cut" />
+              <span>Cut / Restart</span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="playback-mode" value="toggle" />
+              <span>Toggle (On/Off)</span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="playback-mode" value="loop" />
+              <span>Loop (Boucle)</span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="playback-mode" value="hold" />
+              <span>Hold (Maintenir)</span>
+            </label>
+          </div>
+          <!-- champ select caché pour synchronisation -->
+          <select id="edit-pad-mode" class="hidden">
+            <option value="overlap">overlap</option>
+            <option value="cut">cut</option>
+            <option value="toggle">toggle</option>
+            <option value="loop">loop</option>
+            <option value="hold">hold</option>
+          </select>
+        </div>
+
+        <div class="form-group full-width">
+          <label for="edit-pad-shortcut">Raccourci Clavier Global (In-Game)</label>
+          <div class="shortcut-recorder-box">
+            <input type="text" id="edit-pad-shortcut" readonly placeholder="Cliquez pour assigner une touche..." class="modal-input key-capture-input" />
+            <button type="button" id="btn-clear-shortcut" class="btn-clear-key">Effacer</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-volume">Volume : <span id="lbl-edit-pad-vol" class="text-neon-cyan">100%</span></label>
+          <input type="range" id="edit-pad-volume" min="0" max="200" step="1" value="100" class="modal-range" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-pitch">Pitch / Vitesse : <span id="lbl-edit-pad-pitch" class="text-neon-cyan">1.00x</span></label>
+          <input type="range" id="edit-pad-pitch" min="0.5" max="2.0" step="0.05" value="1.0" class="modal-range" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-fadein">Fade-In : <span id="lbl-edit-pad-fadein" class="text-neon-cyan">0 ms</span></label>
+          <input type="range" id="edit-pad-fadein" min="0" max="3000" step="50" value="0" class="modal-range" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-fadeout">Fade-Out : <span id="lbl-edit-pad-fadeout" class="text-neon-cyan">0 ms</span></label>
+          <input type="range" id="edit-pad-fadeout" min="0" max="3000" step="50" value="0" class="modal-range" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-bass">Bass Boost (110 Hz) : <span id="lbl-edit-pad-bass" class="text-neon-cyan">0 dB</span></label>
+          <input type="range" id="edit-pad-bass" min="-6" max="12" step="1" value="0" class="modal-range" />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-pad-treble">Treble / Clarté (4.5 kHz) : <span id="lbl-edit-pad-treble" class="text-neon-cyan">0 dB</span></label>
+          <input type="range" id="edit-pad-treble" min="-6" max="12" step="1" value="0" class="modal-range" />
+        </div>
+
+        <div class="form-group full-width">
+          <label class="custom-checkbox">
+            <input type="checkbox" id="chk-edit-pad-crossfade" />
+            <span class="checkmark"></span>
+            <span>Crossfade musical (fondu enchaîné automatique avec les autres musiques actives)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="pad-modal-actions">
+        <button type="button" id="btn-pad-import-file" class="btn-secondary-action">
+          📂 Importer Audio (.wav, .mp3, .ogg)
+        </button>
+        <button type="button" id="btn-pad-import-image" class="btn-secondary-action">
+          🖼️ Pochette Image / GIF
+        </button>
+        <button type="button" id="btn-pad-clear-image" class="btn-secondary-action">
+          ✕ Retirer image
+        </button>
+        <button type="button" id="btn-pad-open-trimmer" class="btn-secondary-action">
+          ✂️ Ouvrir dans le Waveform Trimmer
+        </button>
+        <button type="button" id="btn-pad-clear-audio" class="btn-danger-action">
+          🗑️ Vider le son
+        </button>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btn-delete-pad" class="btn-delete-pad">Supprimer le Pad</button>
+        <div class="modal-footer-btns">
+          <button type="button" id="btn-cancel-pad-modal" class="btn-cancel">Annuler</button>
+          <button type="button" id="btn-save-pad-modal" class="btn-confirm">Enregistrer les Modifications</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODALE : RÉGLAGES DISCORD RECOMMANDÉS & CHAÎNE BROADCAST PUNCH       -->
+  <!-- ==================================================================== -->
+  <div id="modal-discord-optim" class="modal-overlay hidden">
+    <div class="modal-card discord-optim-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow discord-icon-glow">🎧</div>
+          <div>
+            <h2>Optimisation Discord &amp; Volume Broadcast</h2>
+            <p class="modal-subtitle">Son haché, étouffé, robotique ou trop faible chez vos amis ? 90 % du temps, ce sont les filtres de Discord.</p>
+          </div>
+        </div>
+        <button id="btn-close-discord-modal" class="btn-modal-close" title="Fermer (Échap)">✕</button>
+      </div>
+
+      <div class="discord-modal-body">
+        <!-- SECTION A : LES 3 CASES À DÉCOCHER DANS DISCORD -->
+        <div class="discord-section">
+          <h4 class="discord-section-title">📌 Dans Discord → Paramètres de l'application → <strong>Voix &amp; Vidéo</strong></h4>
+          <ol class="discord-steps">
+            <li class="discord-step">
+              <span class="discord-step-num">1</span>
+              <div class="discord-step-body">
+                <strong>Désactiver Krisp</strong> — <em>Suppression du bruit</em> → <code class="code-pill">Standard</code> ou <code class="code-pill">Aucune</code>.
+                <p class="discord-step-why">Krisp est entraîné pour ne laisser passer que la voix humaine : musique, bruitages et explosions sont traités comme du bruit de fond et supprimés (son haché / robotique).</p>
+              </div>
+            </li>
+            <li class="discord-step">
+              <span class="discord-step-num">2</span>
+              <div class="discord-step-body">
+                <strong>Désactiver l'Annulation de l'écho</strong> <span class="discord-tag">si vous utilisez un casque</span>
+                <p class="discord-step-why">L'AEC de Discord confond les sons de la soundboard avec un retour haut-parleur et les étouffe.</p>
+              </div>
+            </li>
+            <li class="discord-step">
+              <span class="discord-step-num">3</span>
+              <div class="discord-step-body">
+                <strong>Désactiver « Déterminer automatiquement la sensibilité d'entrée »</strong>
+                <p class="discord-step-why">Réglez le seuil manuellement (curseur tout à gauche) : sinon les débuts et fins de sons sont coupés. Désactivez aussi le <em>Contrôle automatique du gain</em> s'il est présent.</p>
+              </div>
+            </li>
+          </ol>
+          <p class="discord-hint">💡 Architecture 100% Native : le moteur injecte le flux PCM 48000 Hz directement via CoreAudio / bus résidents (<code class="code-pill">SteelSeries Sonar - Microphone</code> / <code class="code-pill">WASAPI</code>) sans aucun câble tiers. Moteur audio interne : <strong id="discord-ctx-rate" class="mono">—</strong></p>
+        </div>
+
+        <!-- SECTION B : CHAÎNE BROADCAST PUNCH -->
+        <div class="discord-section punch-section">
+          <h4 class="discord-section-title">🚀 Chaîne « Broadcast Punch » <span class="discord-tag tag-cyan">Discord / Jeu uniquement</span></h4>
+
+          <div class="punch-row">
+            <div class="punch-label">
+              <strong>Pré-ampli Soundboard</strong>
+              <span>Volume des pads envoyés à Discord (votre casque n'est pas affecté)</span>
+            </div>
+            <div class="punch-control">
+              <input type="range" id="rng-broadcast-boost" min="0" max="300" step="5" value="140" class="modal-range" />
+              <span id="lbl-broadcast-boost" class="punch-val mono">140%</span>
+              <button type="button" id="btn-broadcast-boost-reset" class="btn-mini-ghost" title="Revenir à 140 %">↺</button>
+            </div>
+          </div>
+
+          <label class="punch-row punch-toggle">
+            <div class="punch-label">
+              <strong>Compresseur Musique &amp; FX</strong>
+              <span class="mono">-12 dB • knee 10 dB • 4:1 • 3 ms • 150 ms</span>
+            </div>
+            <input type="checkbox" id="chk-broadcast-compressor" checked />
+          </label>
+
+          <label class="punch-row punch-toggle">
+            <div class="punch-label">
+              <strong>Normalisation automatique à -1 dBFS</strong>
+              <span id="normalize-summary">Aucun son analysé pour le moment.</span>
+            </div>
+            <input type="checkbox" id="chk-auto-normalize" checked />
+          </label>
+
+          <div class="punch-row punch-info">
+            <span>🛡️ Filtres Chromium (AEC / NS / AGC) <strong class="text-emerald">désactivés</strong> • Noise Gate micro <strong class="text-emerald">contourné par les pads</strong> • Limiteur final -1 dBFS</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btn-discord-test-tone" class="btn-secondary-action">🔔 Bip test 440 Hz</button>
+        <button type="button" id="btn-finish-discord-modal" class="btn-confirm">C'est réglé, fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODALE AUTO-DIAGNOSTIC & SUITE DE TESTS AUDIO AUTOMATISÉE            -->
+  <!-- ==================================================================== -->
+  <div id="modal-self-diagnostic" class="modal-overlay hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow">🧪</div>
+          <div>
+            <h2>Diagnostic &amp; Suite de Tests Audio Automatisée</h2>
+            <p class="modal-subtitle">Contrôle en 5 étapes du pipeline DSP, décodage mémoire, latence et sorties audio</p>
+          </div>
+        </div>
+        <button type="button" class="btn-modal-close" id="btn-close-diagnostic-modal" title="Fermer (Échap)">✕</button>
+      </div>
+
+      <div class="modal-body diagnostic-modal-body">
+        <!-- BANNIÈRE DE STATUT GLOBAL -->
+        <div class="diag-summary-banner" id="diag-summary-banner">
+          <div class="diag-summary-icon" id="diag-summary-icon">⚡</div>
+          <div class="diag-summary-text">
+            <h3 id="diag-summary-title">Analyse du système audio et intégrité en cours...</h3>
+            <p id="diag-summary-desc">Vérification de l'AudioContext, isolation anti-écho, drivers CoreAudio et stockage.</p>
+          </div>
+          <span class="diag-global-pill" id="diag-global-pill">EN COURS</span>
+        </div>
+
+        <!-- SECTION 1 : SUITE DES 5 TESTS SÉQUENTIELS AUTOMATISÉS -->
+        <div class="test-suite-card">
+          <div class="test-suite-header">
+            <div class="suite-header-left">
+              <span class="suite-icon">🚀</span>
+              <strong>SUITE DE 5 TESTS AUTOMATISÉS (MOTEUR AUDIO &amp; IPC)</strong>
+            </div>
+            <button id="btn-trigger-suite-tests" class="btn-run-tests-action" title="Relancer la suite séquentielle">
+              ▶️ Relancer les 5 Tests
+            </button>
+          </div>
+          <div id="test-suite-results-list" class="test-suite-grid">
+            <!-- 5 cartes de tests injectées dynamiquement par test-runner.js -->
+          </div>
+        </div>
+
+        <!-- SECTION 2 : DIAGNOSTIC DÉTAILLÉ DU SYSTÈME & MATÉRIEL -->
+        <div class="diag-table-container">
+          <table class="diag-table">
+            <thead>
+              <tr>
+                <th>Composant / Système</th>
+                <th>Vérification</th>
+                <th>Statut</th>
+                <th>Détails Techniques</th>
+              </tr>
+            </thead>
+            <tbody id="diag-results-tbody">
+              <!-- Rempli dynamiquement -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="diag-meta-bar" id="diag-meta-bar">
+          <!-- Métadonnées système -->
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="modal-footer-btns">
+          <button type="button" id="btn-copy-diag-report" class="btn-secondary-action">📋 Copier le rapport complet</button>
+          <button type="button" id="btn-purge-orphans" class="btn-secondary-action" title="Scanner et supprimer les fichiers audio/images non rattachés à un pad">🧹 Purger fichiers orphelins</button>
+        </div>
+        <div class="modal-footer-btns">
+          <button type="button" id="btn-re-run-diag" class="btn-secondary-action">🔄 Tout réanalyser</button>
+          <button type="button" id="btn-finish-diag-modal" class="btn-confirm">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- CONSOLE DE LOGS AUDIO & DÉBOGAGE TEMPS RÉEL (IN-APP DEBUGGER)        -->
+  <!-- ==================================================================== -->
+  <div id="in-app-log-drawer" class="log-drawer hidden">
+    <div class="log-drawer-header">
+      <div class="log-header-left">
+        <span class="log-header-icon">📜</span>
+        <strong>Console Audio &amp; Logs Temps Réel</strong>
+        <span id="log-status-tag" class="log-status-tag">0 entrée</span>
+      </div>
+      <div class="log-header-center">
+        <button class="log-filter-btn active" data-filter="all">Tous</button>
+        <button class="log-filter-btn" data-filter="log">Logs</button>
+        <button class="log-filter-btn" data-filter="warn">Avertissements</button>
+        <button class="log-filter-btn" data-filter="error">Erreurs</button>
+      </div>
+      <div class="log-header-right">
+        <button id="btn-copy-logs" class="btn-log-action" title="Copier tous les logs dans le presse-papier">📋 Copier</button>
+        <button id="btn-clear-logs" class="btn-log-action" title="Vider la console">🗑️ Vider</button>
+        <button id="btn-close-logs" class="btn-log-action btn-log-close" title="Réduire la console">✕</button>
+      </div>
+    </div>
+    <div id="in-app-log-feed" class="log-drawer-feed">
+      <!-- Les logs injectés dynamiquement ici -->
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MENU CONTEXTUEL FLOTTANT MODERNE (CLIC DROIT SUR UN PAD)            -->
+  <!-- ==================================================================== -->
+  <div id="custom-context-menu" class="glass-context-menu hidden">
+    <div class="context-item" data-action="ctx-play">
+      <span>▶️ Jouer le son</span>
+    </div>
+    <div class="context-item" data-action="ctx-stop">
+      <span>⏹ Arrêter</span>
+    </div>
+    <div class="context-divider"></div>
+    <div class="context-item" data-action="ctx-edit">
+      <span>⚙️ Configurer le Pad</span>
+      <kbd class="ctx-shortcut">E</kbd>
+    </div>
+    <div class="context-item" data-action="ctx-trim">
+      <span>✂️ Découper / Trimmer</span>
+      <kbd class="ctx-shortcut">T</kbd>
+    </div>
+    <div class="context-item" data-action="ctx-duplicate">
+      <span>📋 Dupliquer sur un nouveau slot</span>
+    </div>
+    <div class="context-item" data-action="ctx-favorite">
+      <span id="ctx-fav-label">⭐ Épingler en favori</span>
+    </div>
+    <div class="context-item" data-action="ctx-image">
+      <span>🖼️ Changer pochette (Image / GIF)</span>
+    </div>
+    <div class="context-divider"></div>
+    <div class="context-item text-danger" data-action="ctx-delete">
+      <span>🗑️ Vider ce Pad</span>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODALE : CRÉATION / ÉDITION DE CATÉGORIE                             -->
+  <!-- ==================================================================== -->
+  <div id="category-modal" class="modal-overlay hidden">
+    <div class="modal-card category-modal-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow">📁</div>
+          <h2 id="cat-modal-title">Nouvelle Catégorie</h2>
+        </div>
+        <button type="button" id="btn-close-cat-modal" class="btn-modal-close" title="Fermer (Échap)">✕</button>
+      </div>
+
+      <div class="cat-form-body">
+        <div class="form-group">
+          <label for="inp-cat-name">Nom de la catégorie</label>
+          <input type="text" id="inp-cat-name" class="modal-input" placeholder="Ex : FiveM RP, Valorants Comms..." maxlength="32" />
+        </div>
+
+        <div class="form-group">
+          <label for="inp-cat-icon">Icône Emoji</label>
+          <div class="emoji-picker-group">
+            <input type="text" id="inp-cat-icon" maxlength="4" class="modal-input emoji-box" value="🎮" />
+            <div class="emoji-palette">
+              <button type="button" class="cat-emoji-chip">🎮</button>
+              <button type="button" class="cat-emoji-chip">🎯</button>
+              <button type="button" class="cat-emoji-chip">🎭</button>
+              <button type="button" class="cat-emoji-chip">🔥</button>
+              <button type="button" class="cat-emoji-chip">🌌</button>
+              <button type="button" class="cat-emoji-chip">🎵</button>
+              <button type="button" class="cat-emoji-chip">🎙️</button>
+              <button type="button" class="cat-emoji-chip">💥</button>
+              <button type="button" class="cat-emoji-chip">🚨</button>
+              <button type="button" class="cat-emoji-chip">🏆</button>
+              <button type="button" class="cat-emoji-chip">🔊</button>
+              <button type="button" class="cat-emoji-chip">👽</button>
+              <button type="button" class="cat-emoji-chip">⚔️</button>
+              <button type="button" class="cat-emoji-chip">🛸</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btn-delete-cat-modal" class="btn-delete-pad hidden">Supprimer</button>
+        <div class="modal-footer-btns">
+          <button type="button" id="btn-cancel-cat-modal" class="btn-cancel">Annuler</button>
+          <button type="button" id="btn-save-cat-modal" class="btn-confirm">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MENU CONTEXTUEL FLOTTANT (CLIC DROIT SUR UNE CATÉGORIE)              -->
+  <!-- ==================================================================== -->
+  <div id="category-context-menu" class="glass-context-menu hidden">
+    <div class="context-item" data-cat-action="cat-edit">
+      <span>✏️ Renommer / Changer l'icône</span>
+    </div>
+    <div class="context-item" data-cat-action="cat-export">
+      <span>📦 Exporter cette catégorie (.sbpack)</span>
+    </div>
+    <div class="context-item" data-cat-action="cat-import">
+      <span>📥 Importer un Pack (.sbpack)</span>
+    </div>
+    <div class="context-divider"></div>
+    <div class="context-item text-danger" data-cat-action="cat-delete">
+      <span>🗑️ Supprimer la catégorie</span>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- POPOVER SÉLECTEUR DE THÈMES VISUELS STUDIO                           -->
+  <!-- ==================================================================== -->
+  <div id="theme-popover" class="theme-popover hidden">
+    <div class="theme-popover-header">
+      <span>🎨 Thèmes Studio</span>
+      <span>8 presets</span>
+    </div>
+    <div class="theme-popover-grid">
+      <button type="button" class="theme-option" data-theme="obsidian">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#090b0f"></span>
+          <span class="theme-swatch-dot" style="background:#38bdf8"></span>
+          <span class="theme-swatch-dot" style="background:#22c55e"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Obsidian Pro</strong>
+          <span>Noir OLED &amp; Azur</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="cyberpunk">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#090614"></span>
+          <span class="theme-swatch-dot" style="background:#00f0ff"></span>
+          <span class="theme-swatch-dot" style="background:#ff3b9a"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Cyberpunk Synth</strong>
+          <span>Violet, Cyan &amp; Rose</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="tactical">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#0d110e"></span>
+          <span class="theme-swatch-dot" style="background:#f59e0b"></span>
+          <span class="theme-swatch-dot" style="background:#84cc16"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Tactical Ops</strong>
+          <span>Anthracite, Ambre &amp; NVG</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="glass">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#14203b"></span>
+          <span class="theme-swatch-dot" style="background:#7dd3fc"></span>
+          <span class="theme-swatch-dot" style="background:#a78bfa"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Frosted Aurora</strong>
+          <span>Verre dépoli &amp; Aurore</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="crimson">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#111014"></span>
+          <span class="theme-swatch-dot" style="background:#ff2e4c"></span>
+          <span class="theme-swatch-dot" style="background:#fb7185"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Crimson Esports</strong>
+          <span>Carbone &amp; Rouge ROG</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="emerald">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#070d0b"></span>
+          <span class="theme-swatch-dot" style="background:#10b981"></span>
+          <span class="theme-swatch-dot" style="background:#34d399"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Emerald Matrix</strong>
+          <span>Jade profond &amp; Menthe</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="sunset">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#171210"></span>
+          <span class="theme-swatch-dot" style="background:#fb923c"></span>
+          <span class="theme-swatch-dot" style="background:#facc15"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Sunset Analog</strong>
+          <span>Console lampe &amp; Or</span>
+        </div>
+      </button>
+      <button type="button" class="theme-option" data-theme="arctic">
+        <div class="theme-swatches">
+          <span class="theme-swatch-dot" style="background:#f8fafc"></span>
+          <span class="theme-swatch-dot" style="background:#0284c7"></span>
+          <span class="theme-swatch-dot" style="background:#059669"></span>
+        </div>
+        <div class="theme-option-text">
+          <strong>Arctic Titanium</strong>
+          <span>Studio Clair &amp; Cobalt</span>
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- COMMAND PALETTE RAPIDE (CTRL+ESPACE / CTRL+P)                        -->
+  <!-- ==================================================================== -->
+  <div id="cmd-palette-modal" class="cmd-palette-overlay hidden">
+    <div class="cmd-palette-card">
+      <div class="cmd-input-row">
+        <span class="cmd-search-icon">⌘</span>
+        <input type="text" id="inp-cmd-palette" placeholder="Jouer un pad, changer de thème, basculer une voix live, densité..." autocomplete="off" />
+        <kbd class="cmd-esc-hint">Échap</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list"></div>
+      <div class="cmd-palette-footer">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Naviguer</span>
+        <span><kbd>Entrée</kbd> Exécuter</span>
+        <span><kbd>Échap</kbd> Fermer</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODALE : STREAM DECK MOBILE WI-FI LOCAL (QR CODE)                    -->
+  <!-- ==================================================================== -->
+  <div id="mobile-deck-modal" class="modal-overlay hidden">
+    <div class="modal-card mobile-deck-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-icon-glow">📱</div>
+          <div>
+            <h2>Stream Deck Mobile (Wi-Fi Local)</h2>
+            <p class="modal-subtitle">Scannez le QR Code avec votre téléphone sur le même réseau Wi-Fi — aucune application à installer.</p>
+          </div>
+        </div>
+        <button type="button" id="btn-close-mobile-modal" class="btn-modal-close" title="Fermer (Échap)">✕</button>
+      </div>
+
+      <div class="mobile-deck-body">
+        <div class="mobile-status-bar">
+          <label class="switch-toggle">
+            <input type="checkbox" id="chk-mobile-server-toggle" />
+            <span class="slider-round"></span>
+          </label>
+          <span class="mobile-toggle-label">Activer la télécommande Wi-Fi locale</span>
+          <span id="lbl-mobile-clients" class="mobile-clients-pill">0 appareil connecté</span>
+        </div>
+
+        <div class="mobile-qr-grid">
+          <div id="mobile-qr-box" class="mobile-qr-wrapper">
+            <span class="mobile-qr-placeholder">Activez le serveur pour générer le QR Code</span>
+          </div>
+          <div class="mobile-conn-info">
+            <div class="form-group">
+              <label for="select-mobile-ip">Interface réseau (IP locale)</label>
+              <select id="select-mobile-ip" class="modal-select"></select>
+            </div>
+            <div class="form-group">
+              <label for="inp-mobile-url">Lien direct (avec jeton de sécurité)</label>
+              <input type="text" id="inp-mobile-url" class="modal-input mono" readonly placeholder="Serveur arrêté" />
+            </div>
+            <div class="mobile-btn-row">
+              <button type="button" id="btn-copy-mobile-url" class="btn-secondary-action">📋 Copier l'URL</button>
+              <button type="button" id="btn-regen-mobile-token" class="btn-secondary-action">🔄 Nouveau jeton</button>
+            </div>
+            <p class="mobile-hint">💡 Astuce : si le téléphone ne charge pas la page, autorisez <code>Soundboard Pro</code> / <code>Electron</code> sur le réseau privé dans le pare-feu Windows.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- TOAST NOTIFICATIONS MODERNES                                         -->
+  <!-- ==================================================================== -->
+  <div id="studio-select-portal" class="studio-select-portal hidden" role="listbox"></div>
+  <div id="toast-container" class="toast-hub"></div>
+
+  <script src="test-runner.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

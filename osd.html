@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:;" />
+  <title>Soundboard OSD</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+    .osd-stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 8px 12px;
+    }
+    .osd-pill {
+      --osd-color: #38bdf8;
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+      max-width: 296px;
+      padding: 10px 14px 12px;
+      border-radius: 12px;
+      background: rgba(11, 14, 21, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 10px 28px rgba(0, 0, 0, 0.55),
+        0 0 18px color-mix(in srgb, var(--osd-color) 28%, transparent);
+      color: #f8fafc;
+      overflow: hidden;
+      opacity: 0;
+      transform: translateX(26px) scale(0.96);
+      transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease;
+    }
+    .osd-pill.visible {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+    .osd-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--osd-color) 18%, rgba(255,255,255,0.06));
+      border: 1px solid color-mix(in srgb, var(--osd-color) 48%, rgba(255,255,255,0.1));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .osd-badge img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .osd-content {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .osd-kicker-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .osd-kicker {
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--osd-color);
+    }
+    .osd-meta {
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 9px;
+      color: #94a3b8;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .osd-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .osd-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .osd-progress-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--osd-color), #f8fafc);
+      transform-origin: left center;
+      transform: scaleX(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="osd-stage">
+    <div id="osd-pill" class="osd-pill">
+      <div id="osd-badge" class="osd-badge">🔊</div>
+      <div class="osd-content">
+        <div class="osd-kicker-row">
+          <span id="osd-kicker" class="osd-kicker">EN LECTURE</span>
+          <span id="osd-meta" class="osd-meta"></span>
+        </div>
+        <div id="osd-title" class="osd-title">Soundboard Pro</div>
+      </div>
+      <div class="osd-progress-track">
+        <div id="osd-progress-fill" class="osd-progress-fill"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    let hideTimer = null;
+    window.renderOsd = function (payload) {
+      const data = payload || {};
+      const pill = document.getElementById('osd-pill');
+      const badge = document.getElementById('osd-badge');
+      const kicker = document.getElementById('osd-kicker');
+      const meta = document.getElementById('osd-meta');
+      const title = document.getElementById('osd-title');
+      const fill = document.getElementById('osd-progress-fill');
+
+      if (!pill) return;
+      pill.style.setProperty('--osd-color', data.color || '#38bdf8');
+      kicker.textContent = data.kicker || 'EN LECTURE';
+      title.textContent = data.title || 'Soundboard Pro';
+      meta.textContent = data.meta || '';
+      meta.style.display = data.meta ? 'inline-block' : 'none';
+
+      badge.innerHTML = '';
+      if (data.imageUrl) {
+        const img = document.createElement('img');
+        img.src = data.imageUrl;
+        img.alt = '';
+        img.onerror = () => {
+          badge.textContent = data.emoji || '🔊';
+        };
+        badge.appendChild(img);
+      } else {
+        badge.textContent = data.emoji || '🔊';
+      }
+
+      const displayMs = Math.max(800, Math.min(8000, Number(data.displayMs) || 1900));
+      const progressMs = Math.max(400, Math.min(8000, Number(data.progressMs) || displayMs));
+
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(0)';
+      void fill.offsetWidth;
+      fill.style.transition = `transform ${progressMs}ms linear`;
+      fill.style.transform = 'scaleX(1)';
+
+      pill.classList.add('visible');
+
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        pill.classList.remove('visible');
+      }, Math.max(400, displayMs - 240));
+    };
+  </script>
+</body>
+</html>

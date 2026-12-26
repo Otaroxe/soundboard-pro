@@ -1,0 +1,118 @@
+{
+  "name": "zero-config-gaming-soundboard",
+  "version": "2.0.0",
+  "description": "Soundboard Gaming Zero-Config ultra-optimisée avec mixage DSP temps réel, auto-injection CoreAudio, capture loopback PC et raccourcis globaux bas-niveau.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --enable-logging",
+    "test": "node --check main.js && node --check preload.js && node --check renderer.js",
+    "dist": "electron-builder",
+    "dist:portable": "electron-builder --win portable",
+    "dist:nsis": "electron-builder --win nsis"
+  },
+  "keywords": [
+    "soundboard",
+    "gaming",
+    "audio",
+    "dsp",
+    "wasapi",
+    "coreaudio",
+    "electron",
+    "zero-config"
+  ],
+  "author": "Soundboard Pro Studio",
+  "homepage": "https://github.com/Otaroxe/soundboard-pro",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.soundboard.pro",
+    "productName": "Soundboard Pro",
+    "copyright": "Copyright © 2026 Soundboard Pro Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Otaroxe",
+        "repo": "soundboard-pro",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "icon": "app.ico",
+      "verifyUpdateCodeSignature": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "portable": {
+      "artifactName": "Soundboard-Pro-Portable-${version}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "Soundboard-Pro-Setup-${version}.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Soundboard Pro",
+      "installerIcon": "app.ico",
+      "uninstallerIcon": "app.ico",
+      "installerHeaderIcon": "app.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "extraResources": [
+      {
+        "from": "assets/default-sounds/",
+        "to": "default-sounds",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "NativeAudioRouter.exe",
+        "to": "NativeAudioRouter.exe"
+      }
+    ],
+    "files": [
+      "**/*",
+      "!data/**",
+      "!storage/**",
+      "!dist/**",
+      "!assets/**",
+      "!Partage-Amis/**",
+      "!NativeAudioRouter.exe",
+      "!check_ids.js",
+      "!Lancer-Soundboard.bat",
+      "!Soundboard.exe",
+      "!SoundboardLauncher.cs",
+      "!native-audio-router.cs",
+      "!publier-mise-a-jour.ps1",
+      "!README.md",
+      "!.gitignore",
+      "!**/*.bak",
+      "!**/*.tmp",
+      "!**/*.sbpack"
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
