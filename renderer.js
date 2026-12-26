@@ -521,7 +521,7 @@ const state = {
   },
   updater: {
     status: 'idle',
-    currentVersion: '2.0.1',
+    currentVersion: '2.0.2',
     availableVersion: null,
     percent: 0,
     checkedAt: null,
@@ -7779,7 +7779,7 @@ function renderUpdaterPopover() {
   const checkBtn = document.getElementById('btn-update-pop-check');
   const installBtn = document.getElementById('btn-update-pop-install');
 
-  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.1'}`;
+  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.2'}`;
   if (dotEl) dotEl.className = 'update-pop-dot';
 
   const hasRealUpdate = Boolean(st.availableVersion && st.availableVersion !== st.currentVersion);
@@ -7913,11 +7913,11 @@ function handleUpdaterStatus(st) {
     hideUpdateBanner();
     if (st.status !== 'checking') {
       state.updater.manualCheckPending = false;
-      if (prevManual && !popOpen) {
+      if (prevManual) {
         if (st.status === 'not-available') {
-          showToast(`✅ Soundboard Pro est à jour (v${state.updater.currentVersion})`, '#22c55e');
+          showToast(`✅ Soundboard Pro est à jour (v${state.updater.currentVersion}).`, '#22c55e');
         } else if (st.status === 'dev-mode') {
-          showToast(`ℹ️ Mode développement (v${state.updater.currentVersion})`, '#38bdf8');
+          showToast(`ℹ️ Mode développement actif (v${state.updater.currentVersion}) — MAJ auto dans la version installée.`, '#38bdf8');
         } else if (st.status === 'error') {
           showToast(`⚠️ Vérification MAJ : ${st.error || 'Indisponible'}`, '#f59e0b');
         }
@@ -7927,6 +7927,13 @@ function handleUpdaterStatus(st) {
   }
 
   state.updater.manualCheckPending = false;
+  if (prevManual) {
+    if (st.status === 'downloaded') {
+      showToast(`🚀 Mise à jour v${state.updater.availableVersion} prête à installer !`, '#22c55e');
+    } else if (st.status === 'available' || st.status === 'downloading') {
+      showToast(`🔄 Mise à jour v${state.updater.availableVersion} disponible — téléchargement en cours…`, '#38bdf8');
+    }
+  }
   const isDismissed =
     state.updater.dismissedVersion === '__dismissed__' ||
     state.updater.dismissedVersion === state.updater.availableVersion;
@@ -7971,7 +7978,7 @@ async function triggerManualUpdateCheck(fromPopover = false) {
     return;
   }
   state.updater.dismissedVersion = null;
-  state.updater.manualCheckPending = !fromPopover;
+  state.updater.manualCheckPending = true;
   state.updater.status = 'checking';
   renderUpdaterPopover();
   document.getElementById('btn-check-updates')?.classList.add('is-checking');
