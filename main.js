@@ -362,16 +362,13 @@ function ensureDirectoriesAndDefaultConfig() {
       },
       categories: [
         { id: 'all', name: 'Tous les Pads', icon: '⚡' },
-        { id: 'fps', name: 'FPS & Tactique', icon: '🎯' },
-        { id: 'rp', name: 'Roleplay (RP)', icon: '🎭' },
-        { id: 'memes', name: 'Memes & Fun', icon: '🔥' },
-        { id: 'ambiances', name: 'Ambiances', icon: '🌌' }
+        { id: 'test', name: 'Sons de Test', icon: '🧪' }
       ],
       pads: [
         {
           id: 'pad-1',
           name: 'Roger Beep Tactique',
-          category: 'fps',
+          category: 'test',
           emoji: '📻',
           color: '#00f2fe',
           shortcut: 'num1',
@@ -383,7 +380,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-2',
           name: 'Flashbang Impact',
-          category: 'fps',
+          category: 'test',
           emoji: '💥',
           color: '#ff5e62',
           shortcut: 'num2',
@@ -395,7 +392,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-3',
           name: 'Sirène Police RP',
-          category: 'rp',
+          category: 'test',
           emoji: '🚨',
           color: '#3b82f6',
           shortcut: 'num3',
@@ -407,7 +404,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-4',
           name: 'MLG Airhorn',
-          category: 'memes',
+          category: 'test',
           emoji: '📢',
           color: '#f59e0b',
           shortcut: 'num4',
@@ -419,7 +416,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-5',
           name: 'Vine Sub Boom',
-          category: 'memes',
+          category: 'test',
           emoji: '🗿',
           color: '#a855f7',
           shortcut: 'num5',
@@ -431,7 +428,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-6',
           name: 'Victory Fanfare',
-          category: 'memes',
+          category: 'test',
           emoji: '🏆',
           color: '#10b981',
           shortcut: 'num6',
@@ -443,7 +440,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-7',
           name: 'Bass Drop Impact',
-          category: 'rp',
+          category: 'test',
           emoji: '🔊',
           color: '#ec4899',
           shortcut: 'num7',
@@ -455,7 +452,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-8',
           name: 'Drone Cyber Ambiance',
-          category: 'ambiances',
+          category: 'test',
           emoji: '🌌',
           color: '#6366f1',
           shortcut: 'num8',
@@ -467,7 +464,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-9',
           name: 'Slot Vide #9',
-          category: 'fps',
+          category: 'all',
           emoji: '🎙️',
           color: '#334155',
           shortcut: 'num9',
@@ -479,7 +476,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-10',
           name: 'Slot Vide #10',
-          category: 'rp',
+          category: 'all',
           emoji: '🎙️',
           color: '#334155',
           shortcut: 'numadd',
@@ -491,7 +488,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-11',
           name: 'Slot Vide #11',
-          category: 'memes',
+          category: 'all',
           emoji: '🎙️',
           color: '#334155',
           shortcut: 'numsub',
@@ -503,7 +500,7 @@ function ensureDirectoriesAndDefaultConfig() {
         {
           id: 'pad-12',
           name: 'Slot Vide #12',
-          category: 'ambiances',
+          category: 'all',
           emoji: '🎙️',
           color: '#334155',
           shortcut: 'nummult',
@@ -529,6 +526,38 @@ function ensureDirectoriesAndDefaultConfig() {
     }
     if (typeof currentConfig.settings.soundboardInjectionVolume !== 'number') {
       currentConfig.settings.soundboardInjectionVolume = 0.70;
+    }
+
+    // Migration douce : si l'utilisateur a encore les anciennes catégories de base intactes
+    // ET uniquement les sons d'origine (aucun son perso importé), on réorganise vers "Sons de Test".
+    const legacyNames = {
+      fps: 'FPS & Tactique',
+      rp: 'Roleplay (RP)',
+      memes: 'Memes & Fun',
+      ambiances: 'Ambiances'
+    };
+    const cats = Array.isArray(currentConfig.categories) ? currentConfig.categories : [];
+    const pads = Array.isArray(currentConfig.pads) ? currentConfig.pads : [];
+    const isUntouchedLegacyCats =
+      cats.length === 5 &&
+      cats.every((c) => c.id === 'all' || legacyNames[c.id] === c.name);
+    const hasOnlyStarterOrEmptyPads = pads.every(
+      (p) => !p.fileName || PROTECTED_STARTER_SOUNDS.has(path.basename(p.fileName))
+    );
+    if (isUntouchedLegacyCats && hasOnlyStarterOrEmptyPads) {
+      currentConfig.categories = [
+        { id: 'all', name: 'Tous les Pads', icon: '⚡' },
+        { id: 'test', name: 'Sons de Test', icon: '🧪' }
+      ];
+      for (const p of pads) {
+        if (p.fileName && PROTECTED_STARTER_SOUNDS.has(path.basename(p.fileName))) {
+          p.category = 'test';
+        } else {
+          p.category = 'all';
+        }
+      }
+      fs.writeFileSync(CONFIG_PATH, JSON.stringify(currentConfig, null, 2), 'utf8');
+      console.log('[Main] Migration des catégories de base vers "Tous les Pads" + "Sons de Test".');
     }
   } catch (e) {
     currentConfig = {

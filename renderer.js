@@ -521,7 +521,7 @@ const state = {
   },
   updater: {
     status: 'idle',
-    currentVersion: '2.0.2',
+    currentVersion: '2.0.3',
     availableVersion: null,
     percent: 0,
     checkedAt: null,
@@ -3601,7 +3601,7 @@ function analyzeBufferSpectralColor(buffer, fallbackHue = 195) {
 
 async function autoColorizePadsPalette() {
   ensureConfigIntegrity();
-  const catBaseHues = { fps: 190, rp: 222, memes: 332, ambiances: 152, all: 265 };
+  const catBaseHues = { test: 190, fps: 190, rp: 222, memes: 332, ambiances: 152, all: 265 };
   let updated = 0;
 
   for (let i = 0; i < state.config.pads.length; i++) {
@@ -3683,7 +3683,7 @@ async function handleBatchImportFiles(filePathsOrFiles = null) {
     return;
   }
 
-  const targetCategory = state.activeCategory === 'all' ? 'memes' : state.activeCategory;
+  const targetCategory = state.activeCategory === 'all' ? getDefaultWritableCategory() : state.activeCategory;
   const stamp = Date.now();
   const createdPads = [];
 
@@ -4225,22 +4225,28 @@ function updatePadPlayingVisualState(padId) {
 // ============================================================================
 const DEFAULT_CATEGORIES = [
   { id: 'all', name: 'Tous les Pads', icon: '⚡' },
-  { id: 'fps', name: 'FPS & Tactique', icon: '🎯' },
-  { id: 'rp', name: 'Roleplay (RP)', icon: '🎭' },
-  { id: 'memes', name: 'Memes & Fun', icon: '🔥' },
-  { id: 'ambiances', name: 'Ambiances', icon: '🌌' }
+  { id: 'test', name: 'Sons de Test', icon: '🧪' }
 ];
 
 const STARTER_PADS = [
-  { id: 'pad-1', name: 'Roger Beep Tactique', category: 'fps', emoji: '📻', color: '#00f2fe', shortcut: 'num1', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'tactical_beep.wav' },
-  { id: 'pad-2', name: 'Flashbang Impact', category: 'fps', emoji: '💥', color: '#ff5e62', shortcut: 'num2', mode: 'cut', volume: 1.0, pitch: 1.0, fileName: 'flashbang_ring.wav' },
-  { id: 'pad-3', name: 'Sirène Police RP', category: 'rp', emoji: '🚨', color: '#3b82f6', shortcut: 'num3', mode: 'hold', volume: 0.95, pitch: 1.0, fileName: 'siren_rp.wav' },
-  { id: 'pad-4', name: 'MLG Airhorn', category: 'memes', emoji: '📢', color: '#f59e0b', shortcut: 'num4', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'airhorn.wav' },
-  { id: 'pad-5', name: 'Vine Sub Boom', category: 'memes', emoji: '💣', color: '#8b5cf6', shortcut: 'num5', mode: 'cut', volume: 1.0, pitch: 1.0, fileName: 'vine_boom.wav' },
-  { id: 'pad-6', name: 'Bruh Sound FX', category: 'memes', emoji: '🗿', color: '#10b981', shortcut: 'num6', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'bruh_bass.wav' },
-  { id: 'pad-7', name: 'Cyber Ambiance Drone', category: 'ambiances', emoji: '🛰️', color: '#ec4899', shortcut: 'num7', mode: 'loop', volume: 0.8, pitch: 1.0, fileName: 'cyber_drone.wav' },
-  { id: 'pad-8', name: 'Victoire Fanfare', category: 'fps', emoji: '🏆', color: '#eab308', shortcut: 'num8', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'victory_fanfare.wav' }
+  { id: 'pad-1', name: 'Roger Beep Tactique', category: 'test', emoji: '📻', color: '#00f2fe', shortcut: 'num1', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'tactical_beep.wav' },
+  { id: 'pad-2', name: 'Flashbang Impact', category: 'test', emoji: '💥', color: '#ff5e62', shortcut: 'num2', mode: 'cut', volume: 1.0, pitch: 1.0, fileName: 'flashbang_ring.wav' },
+  { id: 'pad-3', name: 'Sirène Police RP', category: 'test', emoji: '🚨', color: '#3b82f6', shortcut: 'num3', mode: 'hold', volume: 0.95, pitch: 1.0, fileName: 'siren_rp.wav' },
+  { id: 'pad-4', name: 'MLG Airhorn', category: 'test', emoji: '📢', color: '#f59e0b', shortcut: 'num4', mode: 'overlap', volume: 1.0, pitch: 1.0, fileName: 'airhorn.wav' },
+  { id: 'pad-5', name: 'Vine Sub Boom', category: 'test', emoji: '🗿', color: '#a855f7', shortcut: 'num5', mode: 'overlap', volume: 1.2, pitch: 1.0, fileName: 'vine_boom.wav' },
+  { id: 'pad-6', name: 'Victory Fanfare', category: 'test', emoji: '🏆', color: '#10b981', shortcut: 'num6', mode: 'cut', volume: 1.0, pitch: 1.0, fileName: 'victory_fanfare.wav' },
+  { id: 'pad-7', name: 'Bass Drop Impact', category: 'test', emoji: '🔊', color: '#ec4899', shortcut: 'num7', mode: 'toggle', volume: 1.0, pitch: 1.0, fileName: 'bruh_bass.wav' },
+  { id: 'pad-8', name: 'Drone Cyber Ambiance', category: 'test', emoji: '🌌', color: '#6366f1', shortcut: 'num8', mode: 'loop', volume: 0.8, pitch: 1.0, fileName: 'cyber_drone.wav' }
 ];
+
+function getDefaultWritableCategory() {
+  const cats = state.config?.categories;
+  if (Array.isArray(cats)) {
+    const firstCustom = cats.find((c) => c && c.id && c.id !== 'all');
+    if (firstCustom) return firstCustom.id;
+  }
+  return 'all';
+}
 
 function ensureConfigIntegrity() {
   if (!state.config || typeof state.config !== 'object') {
@@ -6159,7 +6165,7 @@ async function saveStudioAudioToPad() {
     targetPad = {
       id: `pad-${Date.now()}`,
       name: padName,
-      category: state.activeCategory === 'all' ? 'memes' : state.activeCategory,
+      category: state.activeCategory === 'all' ? getDefaultWritableCategory() : state.activeCategory,
       emoji: state.studio.sourceType === 'desktop' ? '🖥️' : '🎙️',
       color: state.studio.sourceType === 'desktop' ? '#8a2be2' : '#00f0ff',
       shortcut: shortcut || '',
@@ -6204,7 +6210,14 @@ function openPadEditModal(padId) {
       opt.textContent = `${cat.icon || '📁'} ${cat.name}`;
       catSelect.appendChild(opt);
     }
-    catSelect.value = pad.category || 'fps';
+    if (catSelect.options.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = 'all';
+      opt.textContent = '⚡ Tous les Pads';
+      catSelect.appendChild(opt);
+    }
+    const hasPadCat = [...catSelect.options].some((o) => o.value === pad.category);
+    catSelect.value = hasPadCat ? pad.category : getDefaultWritableCategory();
   }
 
   document.getElementById('edit-pad-name').value = pad.name || '';
@@ -7779,7 +7792,7 @@ function renderUpdaterPopover() {
   const checkBtn = document.getElementById('btn-update-pop-check');
   const installBtn = document.getElementById('btn-update-pop-install');
 
-  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.2'}`;
+  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.3'}`;
   if (dotEl) dotEl.className = 'update-pop-dot';
 
   const hasRealUpdate = Boolean(st.availableVersion && st.availableVersion !== st.currentVersion);
@@ -7826,8 +7839,8 @@ function renderUpdaterPopover() {
 
   if (st.status === 'dev-mode') {
     dotEl?.classList.add('ok');
-    if (titleEl) titleEl.textContent = 'Mode développement actif';
-    if (subEl) subEl.textContent = `L'auto-update GitHub s'active dans la version installée (v${st.currentVersion}).`;
+    if (titleEl) titleEl.textContent = 'Version locale (non installée)';
+    if (subEl) subEl.textContent = `Les mises à jour automatiques s'activent dans la version installée (v${st.currentVersion}).`;
     progWrap?.classList.add('hidden');
     installBtn?.classList.add('hidden');
     if (checkBtn) {
@@ -7917,7 +7930,7 @@ function handleUpdaterStatus(st) {
         if (st.status === 'not-available') {
           showToast(`✅ Soundboard Pro est à jour (v${state.updater.currentVersion}).`, '#22c55e');
         } else if (st.status === 'dev-mode') {
-          showToast(`ℹ️ Mode développement actif (v${state.updater.currentVersion}) — MAJ auto dans la version installée.`, '#38bdf8');
+          showToast(`ℹ️ Version locale (v${state.updater.currentVersion}) — MAJ auto via l'app installée.`, '#38bdf8');
         } else if (st.status === 'error') {
           showToast(`⚠️ Vérification MAJ : ${st.error || 'Indisponible'}`, '#f59e0b');
         }
@@ -8400,7 +8413,7 @@ function bindToolbarAndSearchControls() {
     const newPad = {
       id: `pad-${Date.now()}`,
       name: `Slot Vide #${state.config.pads.length + 1}`,
-      category: state.activeCategory === 'all' ? 'fps' : state.activeCategory,
+      category: state.activeCategory === 'all' ? getDefaultWritableCategory() : state.activeCategory,
       emoji: '🎙️',
       color: '#00f0ff',
       shortcut: '',
