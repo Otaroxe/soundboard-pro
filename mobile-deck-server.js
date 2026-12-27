@@ -633,23 +633,33 @@ function buildMobileDeckHtml(token) {
       </div>
       <select id="fx" class="fx-select" aria-label="Voix Live">
         <option value="none">🎙️ Naturel</option>
+        <option value="ultra_deep">🌋 Léviathan</option>
         <option value="demon">👹 Démon</option>
         <option value="giant">🗿 Titan</option>
+        <option value="narrator">🎬 Cinéma</option>
         <option value="vader">🖤 Sith</option>
         <option value="monster">👾 Monstre</option>
-        <option value="helium">🎈 Hélium</option>
         <option value="anime">🌸 Aiguë</option>
+        <option value="helium">🎈 Hélium</option>
+        <option value="ultra_high">🐿️ Écureuil</option>
+        <option value="mini_squeak">🐭 Souris</option>
         <option value="robot">🤖 Robot</option>
         <option value="cyborg">🦾 Cyborg</option>
         <option value="alien">👽 Alien</option>
         <option value="arcade">🕹️ 8-Bit</option>
+        <option value="glitch">⚡ Glitch</option>
+        <option value="synth_choir">🎹 Chœur</option>
         <option value="radio">📻 Radio</option>
         <option value="telephone">☎️ Tél.</option>
+        <option value="vintage_radio">🎙️ Années 50</option>
         <option value="megaphone">📢 Méga</option>
         <option value="intercom">🛫 Intercom</option>
+        <option value="stadium">🏟️ Stade</option>
         <option value="reverb">🌌 Cathédrale</option>
         <option value="cave">🦇 Grotte</option>
         <option value="ghost">👻 Fantôme</option>
+        <option value="underwater">🌊 Sous l'Eau</option>
+        <option value="celestial">✨ Céleste</option>
       </select>
     </div>
   </div>

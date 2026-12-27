@@ -345,74 +345,41 @@ class UnifiedSoundboardDspProcessor extends AudioWorkletProcessor {
 
 registerProcessor('unified-soundboard-dsp', UnifiedSoundboardDspProcessor);
 
-class LivePitchShiftProcessor extends AudioWorkletProcessor {
+class StudioVoiceLevelerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.bufferSize = 4096;
-    this.mask = this.bufferSize - 1;
-    this.grainSize = 1440;
-    this.ringL = new Float32Array(this.bufferSize);
-    this.ringR = new Float32Array(this.bufferSize);
-    this.writeIdx = 0;
-    this.phase = 0;
-    this.phaseB = 0;
-    this.vibPhase = 0;
     this.bypass = true;
-    this.pitchRatio = 1.0;
-    this.dualPitchRatio = 1.0;
-    this.dualMix = 0.0;
-    this.vibratoHz = 0.0;
-    this.vibratoDepth = 0.0;
-    this.bitDepth = 0;
-    this.downsample = 1;
-    this.holdCounter = 0;
-    this.holdL = 0;
-    this.holdR = 0;
+    this.gateEnabled = true;
+    this.gateThreshold = 0.0056;
+    this.targetRms = 0.145;
+    this.hpPrevInL = 0.0;
+    this.hpPrevOutL = 0.0;
+    this.hpPrevInR = 0.0;
+    this.hpPrevOutR = 0.0;
+    this.fastEnv = 0.0;
+    this.rmsSq = 0.0004;
+    this.expGain = 0.05;
+    this.agcGain = 1.0;
 
     this.port.onmessage = (e) => {
       const d = e.data;
-      if (!d) return;
-      if (d.type === 'pitch' && typeof d.pitchRatio === 'number') {
-        this.bypass = false;
-        this.pitchRatio = Math.max(0.5, Math.min(2.0, d.pitchRatio));
-        this.dualMix = 0.0;
-        this.vibratoHz = 0.0;
-        this.vibratoDepth = 0.0;
-        this.bitDepth = 0;
-        this.downsample = 1;
-      } else if (d.type === 'fxParams') {
-        this.bypass = Boolean(d.bypass);
-        this.pitchRatio = Math.max(0.5, Math.min(2.0, Number(d.pitchRatio ?? 1.0)));
-        this.dualPitchRatio = Math.max(0.5, Math.min(2.0, Number(d.dualPitchRatio ?? 1.0)));
-        this.dualMix = Math.max(0.0, Math.min(0.65, Number(d.dualMix ?? 0.0)));
-        this.vibratoHz = Math.max(0.0, Math.min(15.0, Number(d.vibratoHz ?? 0.0)));
-        this.vibratoDepth = Math.max(0.0, Math.min(0.12, Number(d.vibratoDepth ?? 0.0)));
-        this.bitDepth = d.bitDepth ? Math.max(3, Math.min(12, Math.round(Number(d.bitDepth)))) : 0;
-        this.downsample = d.downsample ? Math.max(1, Math.min(16, Math.round(Number(d.downsample)))) : 1;
+      if (!d || d.type !== 'leveler') return;
+      if (typeof d.bypass === 'boolean') this.bypass = d.bypass;
+      if (typeof d.gateEnabled === 'boolean') this.gateEnabled = d.gateEnabled;
+      if (typeof d.gateThresholdDb === 'number') {
+        this.gateThreshold = Math.pow(10, Math.max(-75, Math.min(-15, d.gateThresholdDb)) / 20);
+      }
+      if (typeof d.targetRms === 'number') {
+        this.targetRms = Math.max(0.06, Math.min(0.30, d.targetRms));
       }
     };
   }
 
-  readInterp(ring, pos) {
-    const wrapped = ((pos % this.bufferSize) + this.bufferSize) % this.bufferSize;
-    const idx0 = wrapped | 0;
-    const idx1 = (idx0 + 1) & this.mask;
-    const frac = wrapped - idx0;
-    return ring[idx0] + (ring[idx1] - ring[idx0]) * frac;
-  }
-
-  sampleGrain(phase) {
-    let p1 = phase;
-    let p2 = phase + 0.5;
-    if (p2 >= 1.0) p2 -= 1.0;
-    const d1 = p1 * this.grainSize + 64;
-    const d2 = p2 * this.grainSize + 64;
-    const w1 = 0.5 - 0.5 * Math.cos(2.0 * Math.PI * p1);
-    const w2 = 0.5 - 0.5 * Math.cos(2.0 * Math.PI * p2);
-    return {
-      l: this.readInterp(this.ringL, this.writeIdx - d1) * w1 + this.readInterp(this.ringL, this.writeIdx - d2) * w2,
-      r: this.readInterp(this.ringR, this.writeIdx - d1) * w1 + this.readInterp(this.ringR, this.writeIdx - d2) * w2
-    };
+  softClip(x) {
+    const ax = Math.abs(x);
+    if (ax <= 0.78) return x;
+    const sign = x < 0 ? -1.0 : 1.0;
+    return sign * (0.78 + 0.18 * Math.tanh((ax - 0.78) / 0.18));
   }
 
   process(inputs, outputs) {
@@ -430,42 +397,267 @@ class LivePitchShiftProcessor extends AudioWorkletProcessor {
     }
     const inL = input[0];
     const inR = input.length > 1 ? input[1] : input[0];
-    const needPitch = Math.abs(this.pitchRatio - 1.0) >= 0.008 || this.dualMix > 0.001 || this.vibratoDepth > 0.0005;
+    const sr = typeof sampleRate === 'number' && sampleRate > 0 ? sampleRate : 48000;
+    const hpAlpha = Math.exp((-2.0 * Math.PI * 80.0) / sr);
+    const noiseFloor = this.gateEnabled ? Math.max(0.0022, this.gateThreshold * 0.65) : 0.0028;
+    const openThresh = noiseFloor * 1.4;
+
+    for (let i = 0; i < frames; i++) {
+      const rawL = inL[i];
+      const rawR = inR[i];
+      const hpL = hpAlpha * (this.hpPrevOutL + rawL - this.hpPrevInL);
+      const hpR = hpAlpha * (this.hpPrevOutR + rawR - this.hpPrevInR);
+      this.hpPrevInL = rawL;
+      this.hpPrevOutL = hpL;
+      this.hpPrevInR = rawR;
+      this.hpPrevOutR = hpR;
+
+      const mono = 0.5 * (hpL + hpR);
+      const absM = Math.abs(mono);
+      if (absM > this.fastEnv) this.fastEnv += 0.015 * (absM - this.fastEnv);
+      else this.fastEnv += 0.00048 * (absM - this.fastEnv);
+
+      const sq = mono * mono;
+      const rmsCoef = sq > this.rmsSq ? 0.0034 : 0.00018;
+      this.rmsSq += rmsCoef * (sq - this.rmsSq);
+      const rms = Math.sqrt(this.rmsSq);
+
+      let targetExp = 1.0;
+      if (this.fastEnv < openThresh) {
+        const ratio = Math.max(0.0, this.fastEnv / openThresh);
+        targetExp = Math.max(0.02, ratio * ratio);
+      }
+      const expCoef = targetExp > this.expGain ? 0.05 : 0.00035;
+      this.expGain += expCoef * (targetExp - this.expGain);
+
+      if (this.fastEnv > openThresh && rms > 0.0032) {
+        const desiredGain = Math.max(0.22, Math.min(5.0, this.targetRms / Math.max(rms, 0.004)));
+        const agcCoef = desiredGain < this.agcGain ? 0.0052 : 0.00075;
+        this.agcGain += agcCoef * (desiredGain - this.agcGain);
+      } else {
+        this.agcGain += 0.000015 * (1.15 - this.agcGain);
+      }
+
+      const totalGain = this.agcGain * this.expGain;
+      outL[i] = this.softClip(hpL * totalGain);
+      if (outR) outR[i] = this.softClip(hpR * totalGain);
+    }
+    return true;
+  }
+}
+
+registerProcessor('studio-voice-leveler', StudioVoiceLevelerProcessor);
+
+class LivePitchShiftProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.bufferSize = 8192;
+    this.mask = this.bufferSize - 1;
+    this.grainSize = 960;
+    this.ringL = new Float32Array(this.bufferSize);
+    this.ringR = new Float32Array(this.bufferSize);
+    this.ringM = new Float32Array(this.bufferSize);
+    this.writeIdx = 0;
+    this.voices = [this.createVoiceState(), this.createVoiceState(), this.createVoiceState()];
+    this.vibPhase = 0;
+    this.aaStateL = 0;
+    this.aaStateR = 0;
+    this.bypass = true;
+    this.pitchRatio = 1.0;
+    this.dualPitchRatio = 1.0;
+    this.dualMix = 0.0;
+    this.triPitchRatio = 1.0;
+    this.triMix = 0.0;
+    this.vibratoHz = 0.0;
+    this.vibratoDepth = 0.0;
+    this.bitDepth = 0;
+    this.downsample = 1;
+    this.holdCounter = 0;
+    this.holdL = 0;
+    this.holdR = 0;
+
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (!d) return;
+      if (d.type === 'pitch' && typeof d.pitchRatio === 'number') {
+        this.bypass = false;
+        this.pitchRatio = Math.max(0.38, Math.min(2.40, d.pitchRatio));
+        this.dualMix = 0.0;
+        this.triMix = 0.0;
+        this.vibratoHz = 0.0;
+        this.vibratoDepth = 0.0;
+        this.bitDepth = 0;
+        this.downsample = 1;
+        this.updateAdaptiveGrainSize();
+      } else if (d.type === 'fxParams') {
+        this.bypass = Boolean(d.bypass);
+        this.pitchRatio = Math.max(0.38, Math.min(2.40, Number(d.pitchRatio ?? 1.0)));
+        this.dualPitchRatio = Math.max(0.38, Math.min(2.40, Number(d.dualPitchRatio ?? 1.0)));
+        this.dualMix = Math.max(0.0, Math.min(0.65, Number(d.dualMix ?? 0.0)));
+        this.triPitchRatio = Math.max(0.38, Math.min(2.40, Number(d.triPitchRatio ?? 1.0)));
+        this.triMix = Math.max(0.0, Math.min(0.55, Number(d.triMix ?? 0.0)));
+        this.vibratoHz = Math.max(0.0, Math.min(18.0, Number(d.vibratoHz ?? 0.0)));
+        this.vibratoDepth = Math.max(0.0, Math.min(0.10, Number(d.vibratoDepth ?? 0.0)));
+        this.bitDepth = d.bitDepth ? Math.max(3, Math.min(12, Math.round(Number(d.bitDepth)))) : 0;
+        this.downsample = d.downsample ? Math.max(1, Math.min(16, Math.round(Number(d.downsample)))) : 1;
+        this.updateAdaptiveGrainSize();
+      }
+    };
+  }
+
+  createVoiceState() { return { phaseA: 0.0, phaseB: 0.5, offA: 0, offB: 0 }; }
+
+  updateAdaptiveGrainSize() {
+    if (this.pitchRatio < 0.72) this.grainSize = 1152;
+    else if (this.pitchRatio > 1.35) this.grainSize = 864;
+    else this.grainSize = 960;
+  }
+
+  flatTopWindow(p) {
+    if (p < 0.25) return 0.5 - 0.5 * Math.cos(12.566370614359172 * p);
+    if (p < 0.50) return 1.0;
+    if (p < 0.75) return 0.5 + 0.5 * Math.cos(12.566370614359172 * (p - 0.50));
+    return 0.0;
+  }
+
+  readCubic(ring, pos) {
+    const wrapped = ((pos % this.bufferSize) + this.bufferSize) % this.bufferSize;
+    const i1 = wrapped | 0;
+    const t = wrapped - i1;
+    const i0 = (i1 - 1) & this.mask;
+    const i2 = (i1 + 1) & this.mask;
+    const i3 = (i1 + 2) & this.mask;
+    const y0 = ring[i0];
+    const y1 = ring[i1];
+    const y2 = ring[i2];
+    const y3 = ring[i3];
+    const c1 = 0.5 * (y2 - y0);
+    const c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    return ((c3 * t + c2) * t + c1) * t + y1;
+  }
+
+  findPhaseLockedOffset(refDelay, baseStartDelay) {
+    const ringM = this.ringM;
+    const mask = this.mask;
+    const wIdx = this.writeIdx;
+    const refBase = (wIdx - Math.round(refDelay)) & mask;
+    let bestLag = 0;
+    let bestScore = -1e18;
+    for (let lag = 0; lag <= 320; lag += 4) {
+      const candBase = (wIdx - Math.round(baseStartDelay + lag)) & mask;
+      let corr = 0.0;
+      let energy = 0.00001;
+      for (let j = 0; j < 48; j += 4) {
+        const a = ringM[(refBase - j) & mask];
+        const b = ringM[(candBase - j) & mask];
+        corr += a * b;
+        energy += b * b;
+      }
+      const score = corr / Math.sqrt(energy);
+      if (score > bestScore) { bestScore = score; bestLag = lag; }
+    }
+    return bestLag;
+  }
+
+  processVoice(voice, ratio, dryL, dryR) {
+    const diff = 1.0 - ratio;
+    if (Math.abs(diff) < 0.008) return { l: dryL, r: dryR };
+    const gs = this.grainSize;
+    const isPitchDown = ratio < 1.0;
+    const step = Math.abs(diff) / gs;
+    const minDelay = 96.0;
+    const dA = isPitchDown ? (minDelay + voice.phaseA * gs + voice.offA) : (minDelay + (1.0 - voice.phaseA) * gs + voice.offA);
+    const dB = isPitchDown ? (minDelay + voice.phaseB * gs + voice.offB) : (minDelay + (1.0 - voice.phaseB) * gs + voice.offB);
+    const wA = this.flatTopWindow(voice.phaseA);
+    const wB = this.flatTopWindow(voice.phaseB);
+    let outL = 0.0;
+    let outR = 0.0;
+    if (wA > 0.0001) {
+      const posA = this.writeIdx - dA;
+      outL += this.readCubic(this.ringL, posA) * wA;
+      outR += this.readCubic(this.ringR, posA) * wA;
+    }
+    if (wB > 0.0001) {
+      const posB = this.writeIdx - dB;
+      outL += this.readCubic(this.ringL, posB) * wB;
+      outR += this.readCubic(this.ringR, posB) * wB;
+    }
+    voice.phaseA += step;
+    voice.phaseB += step;
+    const baseStartDelay = isPitchDown ? minDelay : (minDelay + gs);
+    if (voice.phaseA >= 1.0) { voice.phaseA -= 1.0; voice.offA = this.findPhaseLockedOffset(dB, baseStartDelay); }
+    if (voice.phaseB >= 1.0) { voice.phaseB -= 1.0; voice.offB = this.findPhaseLockedOffset(dA, baseStartDelay); }
+    return { l: outL, r: outR };
+  }
+
+  process(inputs, outputs) {
+    const input = inputs[0];
+    const output = outputs[0];
+    if (!output || output.length === 0) return true;
+    const frames = output[0].length;
+    const outL = output[0];
+    const outR = output.length > 1 ? output[1] : null;
+    const hasIn = input && input.length > 0 && input[0].length > 0;
+    if (this.bypass || !hasIn) {
+      outL.fill(0);
+      if (outR) outR.fill(0);
+      return true;
+    }
+    const inL = input[0];
+    const inR = input.length > 1 ? input[1] : input[0];
+    const needPitch = Math.abs(this.pitchRatio - 1.0) >= 0.008 || this.dualMix > 0.001 || this.triMix > 0.001 || this.vibratoDepth > 0.0005;
     const needCrush = this.downsample > 1 || this.bitDepth > 0;
     const qStep = this.bitDepth > 0 ? Math.pow(2, this.bitDepth - 1) : 0;
     const sr = typeof sampleRate === 'number' && sampleRate > 0 ? sampleRate : 48000;
-    const vibInc = this.vibratoHz > 0 ? (2.0 * Math.PI * this.vibratoHz) / sr : 0;
-    const phaseBInc = (1.0 - this.dualPitchRatio) / this.grainSize;
+    const vibInc = this.vibratoHz > 0 ? (6.283185307179586 * this.vibratoHz) / sr : 0;
+    const maxPitchUp = Math.max(this.pitchRatio, this.dualMix > 0.001 ? this.dualPitchRatio : 1.0, this.triMix > 0.001 ? this.triPitchRatio : 1.0);
+    const useAntiAlias = maxPitchUp > 1.3;
+    const aaCutHz = useAntiAlias ? Math.max(4600, Math.min(18000, (0.43 * sr) / maxPitchUp)) : 20000;
+    const aaAlpha = useAntiAlias ? (1.0 - Math.exp((-6.283185307179586 * aaCutHz) / sr)) : 1.0;
 
     for (let i = 0; i < frames; i++) {
       let sL = inL[i];
       let sR = inR[i];
       if (needPitch) {
-        this.ringL[this.writeIdx] = sL;
-        this.ringR[this.writeIdx] = sR;
+        let wL = sL;
+        let wR = sR;
+        if (useAntiAlias) {
+          this.aaStateL += aaAlpha * (sL - this.aaStateL);
+          this.aaStateR += aaAlpha * (sR - this.aaStateR);
+          wL = this.aaStateL;
+          wR = this.aaStateR;
+        }
+        this.ringL[this.writeIdx] = wL;
+        this.ringR[this.writeIdx] = wR;
+        this.ringM[this.writeIdx] = 0.5 * (wL + wR);
+
         let effPitch = this.pitchRatio;
         if (vibInc > 0 && this.vibratoDepth > 0.0005) {
-          effPitch = Math.max(0.5, Math.min(2.0, this.pitchRatio * (1.0 + Math.sin(this.vibPhase) * this.vibratoDepth)));
+          effPitch = Math.max(0.38, Math.min(2.40, this.pitchRatio * (1.0 + Math.sin(this.vibPhase) * this.vibratoDepth)));
           this.vibPhase += vibInc;
-          if (this.vibPhase >= 6.283185307) this.vibPhase -= 6.283185307;
+          if (this.vibPhase >= 6.283185307179586) this.vibPhase -= 6.283185307179586;
         }
-        const primary = this.sampleGrain(this.phase);
+        const primary = this.processVoice(this.voices[0], effPitch, sL, sR);
+        let mixL = primary.l;
+        let mixR = primary.r;
+        let normW = 1.0;
         if (this.dualMix > 0.001) {
-          const secondary = this.sampleGrain(this.phaseB);
-          const dryW = 1.0 - this.dualMix * 0.45;
-          sL = primary.l * dryW + secondary.l * this.dualMix;
-          sR = primary.r * dryW + secondary.r * this.dualMix;
-          this.phaseB += phaseBInc;
-          if (this.phaseB >= 1.0) this.phaseB -= 1.0;
-          else if (this.phaseB < 0.0) this.phaseB += 1.0;
-        } else {
-          sL = primary.l;
-          sR = primary.r;
+          const secondary = this.processVoice(this.voices[1], this.dualPitchRatio, sL, sR);
+          mixL = mixL * (1.0 - this.dualMix * 0.32) + secondary.l * this.dualMix;
+          mixR = mixR * (1.0 - this.dualMix * 0.32) + secondary.r * this.dualMix;
+          normW += this.dualMix * 0.30;
         }
+        if (this.triMix > 0.001) {
+          const tertiary = this.processVoice(this.voices[2], this.triPitchRatio, sL, sR);
+          mixL += tertiary.l * this.triMix;
+          mixR += tertiary.r * this.triMix;
+          normW += this.triMix * 0.30;
+        }
+        const invNorm = normW > 1.0 ? (1.0 / Math.sqrt(normW)) : 1.0;
+        sL = mixL * invNorm;
+        sR = mixR * invNorm;
         this.writeIdx = (this.writeIdx + 1) & this.mask;
-        this.phase += (1.0 - effPitch) / this.grainSize;
-        if (this.phase >= 1.0) this.phase -= 1.0;
-        else if (this.phase < 0.0) this.phase += 1.0;
       }
       if (needCrush) {
         if (this.holdCounter <= 0) {
@@ -521,7 +713,7 @@ const state = {
   },
   updater: {
     status: 'idle',
-    currentVersion: '2.0.4',
+    currentVersion: '2.1.0',
     availableVersion: null,
     percent: 0,
     checkedAt: null,
@@ -1528,12 +1720,29 @@ function syncDspWorkletParams() {
   const vb = computeVoiceBroadcastState();
   const effectivePassthrough = vb.effectivePassthrough;
   state.effectiveVoiceBroadcast = effectivePassthrough;
+  const fxActive = Boolean(state.liveVoiceFx && state.liveVoiceFx !== 'none');
+  const gateEnabled = Boolean(s.noiseGateEnabled);
+  const gateThresholdDb = Number(s.noiseGateThresholdDb ?? -45);
+
+  // Synchronise le conditionneur vocal pré-FX (Noise-Floor Expander + AGC) sur les 2 moteurs
+  for (const chain of [state.voiceFxChain, state.broadcastVoiceFxChain]) {
+    if (chain?.levelerNode) {
+      chain.levelerNode.port.postMessage({
+        type: 'leveler',
+        bypass: !fxActive,
+        gateEnabled,
+        gateThresholdDb
+      });
+    }
+  }
 
   if (state.dspWorkletNode) {
     state.dspWorkletNode.port.postMessage({
       type: 'params',
-      gateEnabled: Boolean(s.noiseGateEnabled),
-      gateThresholdDb: Number(s.noiseGateThresholdDb ?? -45),
+      // Quand un effet Voix Live est actif, le filtrage bruit/porte est déjà fait PRÉ-FX
+      // afin de ne jamais couper les voix douces ni les queues de réverbération/écho.
+      gateEnabled: gateEnabled && !fxActive,
+      gateThresholdDb,
       duckingEnabled: Boolean(s.autoDuckingEnabled),
       duckingAmount: Number(s.autoDuckingRatio ?? 0.5),
       micPassthrough: effectivePassthrough,
@@ -1561,8 +1770,8 @@ function syncDspWorkletParams() {
   if (state.broadcastVoiceDspNode) {
     state.broadcastVoiceDspNode.port.postMessage({
       type: 'params',
-      gateEnabled: Boolean(s.noiseGateEnabled),
-      gateThresholdDb: Number(s.noiseGateThresholdDb ?? -45),
+      gateEnabled: gateEnabled && !fxActive,
+      gateThresholdDb,
       duckingEnabled: false,
       duckingAmount: 0.0,
       micPassthrough: directVoiceActive,
@@ -2870,27 +3079,37 @@ async function loadPadSoundIntoMemory(padId, fileName) {
 }
 
 // ============================================================================
-// VOICE CHANGER TEMPS RÉEL (« LIVE MIC FX » — 18 MODES VOCAUX)
+// VOICE CHANGER TEMPS RÉEL (« LIVE MIC FX » — 28 MODES VOCAUX WSOLA + CLARITÉ)
 // ============================================================================
 const LIVE_VOICE_FX_PRESETS = {
-  none:      { label: 'Naturel',            desc: 'Voix brute sans filtre',        worklet: null },
-  demon:     { label: 'Démon',              desc: 'Grave 0.72x + sous-octave',     worklet: { pitchRatio: 0.72, dualPitchRatio: 0.50, dualMix: 0.30 } },
-  giant:     { label: 'Titan / Géant',      desc: 'Grave lourd & thoracique',      worklet: { pitchRatio: 0.80 } },
-  vader:     { label: 'Seigneur Sith',      desc: 'Formants masque & métal',       worklet: { pitchRatio: 0.83 } },
-  monster:   { label: 'Monstre Abyssal',    desc: 'Double grave dissonant',        worklet: { pitchRatio: 0.64, dualPitchRatio: 0.93, dualMix: 0.34 } },
-  helium:    { label: 'Hélium',             desc: 'Aigu vif 1.45x',                worklet: { pitchRatio: 1.45 } },
-  anime:     { label: 'Voix Aiguë / Pixie', desc: 'Clarté aiguë 1.24x',            worklet: { pitchRatio: 1.24 } },
-  robot:     { label: 'Robot Classique',    desc: 'Modulateur annulaire 58 Hz',    worklet: null },
-  cyborg:    { label: 'Cyborg / Vocoder',   desc: 'Double porteuse métallique',    worklet: null },
-  alien:     { label: 'Alien UFO',          desc: 'Vibrato LFO & flanger',         worklet: { pitchRatio: 1.14, vibratoHz: 7.5, vibratoDepth: 0.045 } },
-  arcade:    { label: '8-Bit Arcade',       desc: 'Bitcrusher 5-bit rétro',        worklet: { pitchRatio: 1.0, bitDepth: 5, downsample: 6 } },
-  radio:     { label: 'Talkie-Walkie',      desc: 'Bande radio tactique',          worklet: null },
-  telephone: { label: 'Téléphone Vintage',  desc: 'Médium combiné analogique',     worklet: null },
-  megaphone: { label: 'Mégaphone',          desc: 'Haut-parleur & écho court',     worklet: null },
-  intercom:  { label: 'Intercom Pilote',    desc: 'Casque cockpit saturé',         worklet: null },
-  reverb:    { label: 'Cathédrale',         desc: 'Grande salle stéréo',           worklet: null },
-  cave:      { label: 'Grotte Profonde',    desc: 'Écho caverneux multi-tap',      worklet: null },
-  ghost:     { label: 'Fantôme Spectral',   desc: 'Pitch flottant & halo',         worklet: { pitchRatio: 0.96, vibratoHz: 3.1, vibratoDepth: 0.032 } }
+  none:          { label: 'Naturel',                 desc: 'Voix brute sans filtre',               worklet: null },
+  ultra_deep:    { label: 'Ultra-Grave / Léviathan', desc: 'Grave profond 0.58x + sub 0.44x',      worklet: { pitchRatio: 0.58, dualPitchRatio: 0.44, dualMix: 0.22 } },
+  demon:         { label: 'Démon',                   desc: 'Grave 0.72x + sous-octave 0.50x',      worklet: { pitchRatio: 0.72, dualPitchRatio: 0.50, dualMix: 0.22 } },
+  giant:         { label: 'Titan / Géant',           desc: 'Grave lourd & thoracique 0.78x',       worklet: { pitchRatio: 0.78 } },
+  narrator:      { label: 'Voix de Bande-Annonce',   desc: 'Grave cinéma 0.88x & présence',        worklet: { pitchRatio: 0.88 } },
+  vader:         { label: 'Seigneur Sith',           desc: 'Formants masque & métal 0.82x',        worklet: { pitchRatio: 0.82 } },
+  monster:       { label: 'Monstre Abyssal',         desc: 'Grave sombre 0.66x + growl net',       worklet: { pitchRatio: 0.66, dualPitchRatio: 0.48, dualMix: 0.20 } },
+  anime:         { label: 'Voix Aiguë / Pixie',      desc: 'Clarté aiguë 1.24x',                   worklet: { pitchRatio: 1.24 } },
+  helium:        { label: 'Hélium',                  desc: 'Aigu vif 1.40x net',                   worklet: { pitchRatio: 1.40 } },
+  ultra_high:    { label: 'Ultra-Aiguë / Écureuil',  desc: 'Très aiguë 1.68x cristalline',         worklet: { pitchRatio: 1.68 } },
+  mini_squeak:   { label: 'Souris / Ultra-Tiny',     desc: 'Aigu extrême 1.95x miniature',         worklet: { pitchRatio: 1.95 } },
+  robot:         { label: 'Robot Classique',         desc: 'Modulateur vocal 58 Hz clair',         worklet: null },
+  cyborg:        { label: 'Cyborg / Vocoder',        desc: 'Double porteuse métallique nette',     worklet: null },
+  alien:         { label: 'Alien UFO',               desc: 'Vibrato LFO & flanger clair',          worklet: { pitchRatio: 1.12, vibratoHz: 5.8, vibratoDepth: 0.025 } },
+  arcade:        { label: '8-Bit Arcade',            desc: 'Bitcrusher 6-bit rétro lisible',       worklet: { pitchRatio: 1.0, bitDepth: 6, downsample: 4 } },
+  glitch:        { label: 'Glitch / IA Corrompue',   desc: 'Bitcrush 7-bit & pitch instable',      worklet: { pitchRatio: 1.03, vibratoHz: 9.0, vibratoDepth: 0.032, bitDepth: 7, downsample: 3 } },
+  synth_choir:   { label: 'Chœur Harmonique',        desc: 'Accord 3 voix synthé stéréo',          worklet: { pitchRatio: 1.015, dualPitchRatio: 1.26, dualMix: 0.30, triPitchRatio: 0.75, triMix: 0.24 } },
+  radio:         { label: 'Talkie-Walkie',           desc: 'Bande radio tactique nette',           worklet: null },
+  telephone:     { label: 'Téléphone Vintage',       desc: 'Médium combiné analogique',            worklet: null },
+  vintage_radio: { label: 'Radio Années 50',         desc: 'Chaleur lampe & grain rétro',          worklet: null },
+  megaphone:     { label: 'Mégaphone',               desc: 'Haut-parleur & écho court',            worklet: null },
+  intercom:      { label: 'Intercom Pilote',         desc: 'Casque cockpit clair & nerveux',       worklet: null },
+  stadium:       { label: 'Annonceur Stade',         desc: 'Haut-parleur arène & double écho',     worklet: null },
+  reverb:        { label: 'Cathédrale',              desc: 'Grande salle stéréo nette',            worklet: null },
+  cave:          { label: 'Grotte Profonde',         desc: 'Écho caverneux lisible',               worklet: null },
+  ghost:         { label: 'Fantôme Spectral',        desc: 'Pitch flottant & halo clair',          worklet: { pitchRatio: 0.92, vibratoHz: 2.8, vibratoDepth: 0.022 } },
+  underwater:    { label: 'Sous l\'Eau',             desc: 'Filtre aquatique & bulles LFO',        worklet: null },
+  celestial:     { label: 'Divin / Céleste',         desc: 'Octave aiguë & shimmer aérien',        worklet: { pitchRatio: 1.03, dualPitchRatio: 1.50, dualMix: 0.30 } }
 };
 
 const LIVE_VOICE_FX_LABELS = Object.fromEntries(
@@ -2900,12 +3119,13 @@ const LIVE_VOICE_FX_LABELS = Object.fromEntries(
 function createWaveShaperCurve(drive = 3.5) {
   const samples = 1024;
   const curve = new Float32Array(samples);
+  const norm = Math.tanh(drive);
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / samples - 1;
     const ax = Math.abs(x);
-    // Genou doux anti-souffle : n'amplifie jamais le bruit de fond silencieux (-50 dBFS)
-    const gate = (ax * ax) / (ax * ax + 0.000025);
-    curve[i] = Math.tanh(drive * x) * gate + x * (1 - gate) * 0.25;
+    const gate = (ax * ax) / (ax * ax + 0.000012);
+    const shaped = norm > 0.001 ? (Math.tanh(drive * x) / norm) : x;
+    curve[i] = shaped * gate + x * (1 - gate) * 0.35;
   }
   return curve;
 }
@@ -2928,174 +3148,309 @@ function initLiveVoiceFxChain(ctx, workletLoaded = false) {
   const branches = {};
   const oscillators = [];
 
+  // Bus de sortie dédié aux effets actifs (normalisation douce de volume entre les 27 presets)
+  const fxMixBus = ctx.createGain();
+  const fxOutputComp = ctx.createDynamicsCompressor();
+  fxOutputComp.threshold.value = -9.0;
+  fxOutputComp.knee.value = 12.0;
+  fxOutputComp.ratio.value = 3.5;
+  fxOutputComp.attack.value = 0.004;
+  fxOutputComp.release.value = 0.085;
+  const fxOutputTrim = ctx.createGain();
+  fxOutputTrim.gain.value = 1.1;
+  fxMixBus.connect(fxOutputComp);
+  fxOutputComp.connect(fxOutputTrim);
+  fxOutputTrim.connect(output);
+
   const makeBranch = (name) => {
     const g = ctx.createGain();
     g.gain.value = name === 'none' ? 1.0 : 0.0;
-    g.connect(output);
+    g.connect(name === 'none' ? output : fxMixBus);
     branches[name] = g;
     return g;
   };
 
-  // Réverbération stéréo partagée (faible empreinte CPU/RAM pour Cathédrale, Grotte, Fantôme, Monstre)
-  const sharedConvolver = ctx.createConvolver();
-  sharedConvolver.buffer = createReverbImpulseBuffer(ctx, 1.55, 2.45);
-  input.connect(sharedConvolver);
-
-  // 1. Dry (Naturel)
+  // 1. Dry (Naturel — bypass intégral, 100% voix brute non colorée)
   input.connect(makeBranch('none'));
 
-  // 2. Robot Classique (Ring Modulator 58 Hz + Highpass)
+  // ==========================================================================
+  // CONDITIONNEUR VOCAL PRÉ-FX + CLARIFICATEUR D'ARTICULATION DES CONSONNES
+  // ==========================================================================
+  const fxPreHp = ctx.createBiquadFilter();
+  fxPreHp.type = 'highpass';
+  fxPreHp.frequency.value = 80;
+  fxPreHp.Q.value = 0.707;
+
+  const fxPrePres = ctx.createBiquadFilter();
+  fxPrePres.type = 'peaking';
+  fxPrePres.frequency.value = 3100;
+  fxPrePres.Q.value = 1.0;
+  fxPrePres.gain.value = 2.5;
+
+  let levelerNode = null;
+  const fxBus = ctx.createGain();
+  input.connect(fxPreHp);
+  fxPreHp.connect(fxPrePres);
+
+  if (workletLoaded) {
+    try {
+      levelerNode = new AudioWorkletNode(ctx, 'studio-voice-leveler', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2]
+      });
+      fxPrePres.connect(levelerNode);
+      levelerNode.connect(fxBus);
+    } catch (lvlErr) {
+      console.warn('[LiveVoiceFX] StudioVoiceLeveler fallback:', lvlErr.message);
+      levelerNode = null;
+    }
+  }
+  if (!levelerNode) {
+    const fbComp = ctx.createDynamicsCompressor();
+    fbComp.threshold.value = -28;
+    fbComp.knee.value = 18;
+    fbComp.ratio.value = 6;
+    fbComp.attack.value = 0.004;
+    fbComp.release.value = 0.12;
+    const fbMakeup = ctx.createGain();
+    fbMakeup.gain.value = 1.85;
+    fxPrePres.connect(fbComp);
+    fbComp.connect(fbMakeup);
+    fbMakeup.connect(fxBus);
+  }
+
+  // Réverbération stéréo propre avec PRÉ-DÉLAI 30 ms + COUPE-BAS 280 Hz (zéro bouillie sur les syllabes)
+  const sharedImpulse = createReverbImpulseBuffer(ctx, 1.50, 2.45);
+  const sharedPreDelay = ctx.createDelay(0.1);
+  sharedPreDelay.delayTime.value = 0.030;
+  const sharedRevHp = ctx.createBiquadFilter();
+  sharedRevHp.type = 'highpass';
+  sharedRevHp.frequency.value = 280;
+  const sharedConvolver = ctx.createConvolver();
+  sharedConvolver.buffer = sharedImpulse;
+  fxBus.connect(sharedPreDelay);
+  sharedPreDelay.connect(sharedRevHp);
+  sharedRevHp.connect(sharedConvolver);
+
+  // 2. Robot Classique (100% wet : Résonateur métallique monotone 118 Hz + légère modulation 55 Hz — zéro résidu voix brute)
   const robotHp = ctx.createBiquadFilter();
   robotHp.type = 'highpass';
-  robotHp.frequency.value = 180;
+  robotHp.frequency.value = 150;
+  const robotComb = ctx.createDelay(0.05);
+  robotComb.delayTime.value = 0.0085; // ~118 Hz note robotique fixe
+  const robotFbLp = ctx.createBiquadFilter();
+  robotFbLp.type = 'lowpass';
+  robotFbLp.frequency.value = 3400;
+  const robotFb = ctx.createGain();
+  robotFb.gain.value = 0.76;
   const robotMod = ctx.createGain();
-  robotMod.gain.value = 0.0;
+  robotMod.gain.value = 0.74;
   const robotOsc = ctx.createOscillator();
   robotOsc.type = 'sine';
-  robotOsc.frequency.value = 58;
-  robotOsc.connect(robotMod.gain);
+  robotOsc.frequency.value = 55;
+  const robotOscDepth = ctx.createGain();
+  robotOscDepth.gain.value = 0.26;
+  robotOsc.connect(robotOscDepth);
+  robotOscDepth.connect(robotMod.gain);
   robotOsc.start();
   oscillators.push(robotOsc);
+  const robotPres = ctx.createBiquadFilter();
+  robotPres.type = 'peaking';
+  robotPres.frequency.value = 2200;
+  robotPres.Q.value = 1.2;
+  robotPres.gain.value = 4.0;
   const robotBoost = ctx.createGain();
-  robotBoost.gain.value = 1.5;
-  input.connect(robotHp);
-  robotHp.connect(robotMod);
-  robotMod.connect(robotBoost);
-  robotBoost.connect(makeBranch('robot'));
+  robotBoost.gain.value = 0.62;
+  const robotBus = makeBranch('robot');
+  fxBus.connect(robotHp);
+  robotHp.connect(robotComb);
+  robotComb.connect(robotFbLp);
+  robotFbLp.connect(robotFb);
+  robotFb.connect(robotComb);
+  robotComb.connect(robotMod);
+  robotMod.connect(robotPres);
+  robotPres.connect(robotBoost);
+  robotBoost.connect(robotBus);
 
-  // 3. Cyborg / Vocoder (Double oscillateur harmonique 110+165 Hz + comb métallique 7.5 ms)
+  // 3. Cyborg / Vocoder (100% wet : Double tube résonateur quarte métallique 105 Hz + 141 Hz + texture 110 Hz)
   const cybHp = ctx.createBiquadFilter();
   cybHp.type = 'highpass';
-  cybHp.frequency.value = 160;
+  cybHp.frequency.value = 170;
+  const cybLp = ctx.createBiquadFilter();
+  cybLp.type = 'lowpass';
+  cybLp.frequency.value = 4400;
+  const cybComb1 = ctx.createDelay(0.05);
+  cybComb1.delayTime.value = 0.0095; // ~105 Hz
+  const cybFb1Lp = ctx.createBiquadFilter();
+  cybFb1Lp.type = 'lowpass';
+  cybFb1Lp.frequency.value = 3600;
+  const cybFb1 = ctx.createGain();
+  cybFb1.gain.value = 0.72;
+  const cybComb2 = ctx.createDelay(0.05);
+  cybComb2.delayTime.value = 0.0071; // ~141 Hz (quarte robotique)
+  const cybFb2Lp = ctx.createBiquadFilter();
+  cybFb2Lp.type = 'lowpass';
+  cybFb2Lp.frequency.value = 3600;
+  const cybFb2 = ctx.createGain();
+  cybFb2.gain.value = 0.72;
+  const cybSum = ctx.createGain();
+  cybSum.gain.value = 0.44;
   const cybMod = ctx.createGain();
-  cybMod.gain.value = 0.0;
-  const cybOsc1 = ctx.createOscillator();
-  cybOsc1.type = 'triangle';
-  cybOsc1.frequency.value = 110;
-  const cybOsc1G = ctx.createGain();
-  cybOsc1G.gain.value = 0.65;
-  const cybOsc2 = ctx.createOscillator();
-  cybOsc2.type = 'sine';
-  cybOsc2.frequency.value = 165;
-  const cybOsc2G = ctx.createGain();
-  cybOsc2G.gain.value = 0.45;
-  cybOsc1.connect(cybOsc1G);
-  cybOsc1G.connect(cybMod.gain);
-  cybOsc2.connect(cybOsc2G);
-  cybOsc2G.connect(cybMod.gain);
-  cybOsc1.start();
-  cybOsc2.start();
-  oscillators.push(cybOsc1, cybOsc2);
-  const cybComb = ctx.createDelay(0.05);
-  cybComb.delayTime.value = 0.0075;
-  const cybFb = ctx.createGain();
-  cybFb.gain.value = 0.55;
+  cybMod.gain.value = 0.78;
+  const cybOsc = ctx.createOscillator();
+  cybOsc.type = 'triangle';
+  cybOsc.frequency.value = 110;
+  const cybOscG = ctx.createGain();
+  cybOscG.gain.value = 0.22;
+  cybOsc.connect(cybOscG);
+  cybOscG.connect(cybMod.gain);
+  cybOsc.start();
+  oscillators.push(cybOsc);
   const cybPres = ctx.createBiquadFilter();
   cybPres.type = 'peaking';
-  cybPres.frequency.value = 2400;
-  cybPres.Q.value = 1.5;
-  cybPres.gain.value = 4.0;
-  const cybBoost = ctx.createGain();
-  cybBoost.gain.value = 1.35;
+  cybPres.frequency.value = 2600;
+  cybPres.Q.value = 1.3;
+  cybPres.gain.value = 4.5;
   const cybBus = makeBranch('cyborg');
-  input.connect(cybHp);
-  cybHp.connect(cybMod);
+  fxBus.connect(cybHp);
+  cybHp.connect(cybLp);
+  cybLp.connect(cybComb1);
+  cybComb1.connect(cybFb1Lp);
+  cybFb1Lp.connect(cybFb1);
+  cybFb1.connect(cybComb1);
+  cybComb1.connect(cybSum);
+  cybLp.connect(cybComb2);
+  cybComb2.connect(cybFb2Lp);
+  cybFb2Lp.connect(cybFb2);
+  cybFb2.connect(cybComb2);
+  cybComb2.connect(cybSum);
+  cybSum.connect(cybMod);
   cybMod.connect(cybPres);
-  cybMod.connect(cybComb);
-  cybComb.connect(cybFb);
-  cybFb.connect(cybComb);
-  cybComb.connect(cybPres);
-  cybPres.connect(cybBoost);
-  cybBoost.connect(cybBus);
+  cybPres.connect(cybBus);
 
-  // 4. Radio / Talkie-Walkie (Bandpass 480-2600 Hz + saturation douce)
+  // 4. Radio / Talkie-Walkie (Bandpass 380-3100 Hz + saturation tactique propre 1.9)
   const radioHp = ctx.createBiquadFilter();
   radioHp.type = 'highpass';
-  radioHp.frequency.value = 480;
+  radioHp.frequency.value = 380;
   const radioLp = ctx.createBiquadFilter();
   radioLp.type = 'lowpass';
-  radioLp.frequency.value = 2600;
+  radioLp.frequency.value = 3100;
+  const radioPk = ctx.createBiquadFilter();
+  radioPk.type = 'peaking';
+  radioPk.frequency.value = 1950;
+  radioPk.Q.value = 1.2;
+  radioPk.gain.value = 3.5;
   const radioDist = ctx.createWaveShaper();
-  radioDist.curve = createWaveShaperCurve(3.6);
+  radioDist.curve = createWaveShaperCurve(1.9);
   const radioTrim = ctx.createGain();
-  radioTrim.gain.value = 1.15;
-  input.connect(radioHp);
+  radioTrim.gain.value = 1.05;
+  fxBus.connect(radioHp);
   radioHp.connect(radioLp);
-  radioLp.connect(radioDist);
+  radioLp.connect(radioPk);
+  radioPk.connect(radioDist);
   radioDist.connect(radioTrim);
   radioTrim.connect(makeBranch('radio'));
 
-  // 5. Téléphone Vintage (420-2100 Hz + bosse médium 1150 Hz + chaleur)
+  // 5. Téléphone Vintage (360-2800 Hz + bosse médium 1350 Hz + grain doux 1.6)
   const telHp = ctx.createBiquadFilter();
   telHp.type = 'highpass';
-  telHp.frequency.value = 420;
+  telHp.frequency.value = 360;
   const telLp = ctx.createBiquadFilter();
   telLp.type = 'lowpass';
-  telLp.frequency.value = 2100;
+  telLp.frequency.value = 2800;
   const telMid = ctx.createBiquadFilter();
   telMid.type = 'peaking';
-  telMid.frequency.value = 1150;
-  telMid.Q.value = 1.4;
-  telMid.gain.value = 6.0;
+  telMid.frequency.value = 1350;
+  telMid.Q.value = 1.2;
+  telMid.gain.value = 4.5;
   const telDist = ctx.createWaveShaper();
-  telDist.curve = createWaveShaperCurve(2.8);
+  telDist.curve = createWaveShaperCurve(1.6);
   const telTrim = ctx.createGain();
-  telTrim.gain.value = 1.2;
-  input.connect(telHp);
+  telTrim.gain.value = 1.08;
+  fxBus.connect(telHp);
   telHp.connect(telLp);
   telLp.connect(telMid);
   telMid.connect(telDist);
   telDist.connect(telTrim);
   telTrim.connect(makeBranch('telephone'));
 
-  // 6. Mégaphone (Bandpass agressif 680-3400 Hz + overdrive + slapback 115ms)
+  // 6. Radio Années 50 (Bandpass chaud 260-3400 Hz + pic lampe 1600 Hz + drive doux 1.5)
+  const vinHp = ctx.createBiquadFilter();
+  vinHp.type = 'highpass';
+  vinHp.frequency.value = 260;
+  const vinLp = ctx.createBiquadFilter();
+  vinLp.type = 'lowpass';
+  vinLp.frequency.value = 3400;
+  const vinWarm = ctx.createBiquadFilter();
+  vinWarm.type = 'peaking';
+  vinWarm.frequency.value = 1600;
+  vinWarm.Q.value = 1.4;
+  vinWarm.gain.value = 4.5;
+  const vinDist = ctx.createWaveShaper();
+  vinDist.curve = createWaveShaperCurve(1.5);
+  const vinTrim = ctx.createGain();
+  vinTrim.gain.value = 1.05;
+  fxBus.connect(vinHp);
+  vinHp.connect(vinLp);
+  vinLp.connect(vinWarm);
+  vinWarm.connect(vinDist);
+  vinDist.connect(vinTrim);
+  vinTrim.connect(makeBranch('vintage_radio'));
+
+  // 7. Mégaphone (Bandpass 520-3600 Hz + drive maîtrisé 2.4 + slapback discret 85ms)
   const megaHp = ctx.createBiquadFilter();
   megaHp.type = 'highpass';
-  megaHp.frequency.value = 680;
+  megaHp.frequency.value = 520;
   const megaLp = ctx.createBiquadFilter();
   megaLp.type = 'lowpass';
-  megaLp.frequency.value = 3400;
+  megaLp.frequency.value = 3600;
   const megaDist = ctx.createWaveShaper();
-  megaDist.curve = createWaveShaperCurve(4.8);
-  const megaDelay = ctx.createDelay(0.5);
-  megaDelay.delayTime.value = 0.115;
+  megaDist.curve = createWaveShaperCurve(2.4);
+  const megaDelay = ctx.createDelay(0.4);
+  megaDelay.delayTime.value = 0.085;
   const megaFb = ctx.createGain();
-  megaFb.gain.value = 0.24;
+  megaFb.gain.value = 0.14;
+  const megaDelWet = ctx.createGain();
+  megaDelWet.gain.value = 0.26;
   const megaTrim = ctx.createGain();
-  megaTrim.gain.value = 1.05;
+  megaTrim.gain.value = 1.0;
   const megaBus = makeBranch('megaphone');
-  input.connect(megaHp);
+  fxBus.connect(megaHp);
   megaHp.connect(megaLp);
   megaLp.connect(megaDist);
   megaDist.connect(megaTrim);
   megaDist.connect(megaDelay);
   megaDelay.connect(megaFb);
   megaFb.connect(megaDelay);
-  megaDelay.connect(megaTrim);
+  megaDelay.connect(megaDelWet);
+  megaDelWet.connect(megaTrim);
   megaTrim.connect(megaBus);
 
-  // 7. Intercom Pilote / Cockpit (580-2450 Hz + pic nasal 1450 Hz + crunch 6.0 + cabine 22ms)
+  // 8. Intercom Pilote / Cockpit (420-3200 Hz + pic 1800 Hz + drive 2.6 + cabine 18ms)
   const intHp = ctx.createBiquadFilter();
   intHp.type = 'highpass';
-  intHp.frequency.value = 580;
+  intHp.frequency.value = 420;
   const intLp = ctx.createBiquadFilter();
   intLp.type = 'lowpass';
-  intLp.frequency.value = 2450;
+  intLp.frequency.value = 3200;
   const intPk = ctx.createBiquadFilter();
   intPk.type = 'peaking';
-  intPk.frequency.value = 1450;
-  intPk.Q.value = 2.2;
-  intPk.gain.value = 7.0;
+  intPk.frequency.value = 1800;
+  intPk.Q.value = 1.6;
+  intPk.gain.value = 4.5;
   const intDist = ctx.createWaveShaper();
-  intDist.curve = createWaveShaperCurve(6.0);
+  intDist.curve = createWaveShaperCurve(2.6);
   const intDel = ctx.createDelay(0.1);
-  intDel.delayTime.value = 0.022;
+  intDel.delayTime.value = 0.018;
   const intFb = ctx.createGain();
-  intFb.gain.value = 0.22;
+  intFb.gain.value = 0.14;
+  const intDelWet = ctx.createGain();
+  intDelWet.gain.value = 0.25;
   const intTrim = ctx.createGain();
-  intTrim.gain.value = 1.05;
+  intTrim.gain.value = 1.02;
   const intBus = makeBranch('intercom');
-  input.connect(intHp);
+  fxBus.connect(intHp);
   intHp.connect(intLp);
   intLp.connect(intPk);
   intPk.connect(intDist);
@@ -3103,44 +3458,130 @@ function initLiveVoiceFxChain(ctx, workletLoaded = false) {
   intDist.connect(intDel);
   intDel.connect(intFb);
   intFb.connect(intDel);
-  intDel.connect(intTrim);
+  intDel.connect(intDelWet);
+  intDelWet.connect(intTrim);
   intTrim.connect(intBus);
 
-  // 8. Cathédrale (Reverb Convolver partagée)
+  // 9. Annonceur Stade (Projection PA 240-4400 Hz + double écho propre 160/300 ms + reverb pré-délayée)
+  const stdHp = ctx.createBiquadFilter();
+  stdHp.type = 'highpass';
+  stdHp.frequency.value = 240;
+  const stdLp = ctx.createBiquadFilter();
+  stdLp.type = 'lowpass';
+  stdLp.frequency.value = 4400;
+  const stdDist = ctx.createWaveShaper();
+  stdDist.curve = createWaveShaperCurve(1.45);
+  const stdDry = ctx.createGain();
+  stdDry.gain.value = 0.88;
+  const stdDel1 = ctx.createDelay(0.6);
+  stdDel1.delayTime.value = 0.16;
+  const stdDel1G = ctx.createGain();
+  stdDel1G.gain.value = 0.26;
+  const stdDel2 = ctx.createDelay(0.6);
+  stdDel2.delayTime.value = 0.30;
+  const stdDel2Fb = ctx.createGain();
+  stdDel2Fb.gain.value = 0.20;
+  const stdDel2G = ctx.createGain();
+  stdDel2G.gain.value = 0.18;
+  const stdRevG = ctx.createGain();
+  stdRevG.gain.value = 0.36;
+  const stdBus = makeBranch('stadium');
+  fxBus.connect(stdHp);
+  stdHp.connect(stdLp);
+  stdLp.connect(stdDist);
+  stdDist.connect(stdDry);
+  stdDry.connect(stdBus);
+  stdDist.connect(stdDel1);
+  stdDel1.connect(stdDel1G);
+  stdDel1G.connect(stdBus);
+  stdDist.connect(stdDel2);
+  stdDel2.connect(stdDel2Fb);
+  stdDel2Fb.connect(stdDel2);
+  stdDel2.connect(stdDel2G);
+  stdDel2G.connect(stdBus);
+  sharedConvolver.connect(stdRevG);
+  stdRevG.connect(stdBus);
+
+  // 10. Cathédrale (Voix directe 0.72 + Reverb pré-délayée enveloppante 0.68)
   const revDry = ctx.createGain();
-  revDry.gain.value = 0.65;
+  revDry.gain.value = 0.72;
   const revWet = ctx.createGain();
-  revWet.gain.value = 0.78;
+  revWet.gain.value = 0.68;
   const revBus = makeBranch('reverb');
-  input.connect(revDry);
+  fxBus.connect(revDry);
   revDry.connect(revBus);
   sharedConvolver.connect(revWet);
   revWet.connect(revBus);
 
-  // 9. Grotte Profonde (Écho multi-rebonds 255ms filtré sombre + Reverb partagée)
+  // 11. Grotte Profonde (Voix directe 0.76 + écho sombre 235 ms + Reverb 0.44)
   const caveDry = ctx.createGain();
-  caveDry.gain.value = 0.72;
+  caveDry.gain.value = 0.76;
   const caveDel = ctx.createDelay(0.6);
-  caveDel.delayTime.value = 0.255;
+  caveDel.delayTime.value = 0.235;
   const caveLp = ctx.createBiquadFilter();
   caveLp.type = 'lowpass';
-  caveLp.frequency.value = 1750;
+  caveLp.frequency.value = 1900;
   const caveFb = ctx.createGain();
-  caveFb.gain.value = 0.46;
+  caveFb.gain.value = 0.34;
+  const caveDelWet = ctx.createGain();
+  caveDelWet.gain.value = 0.40;
   const caveWet = ctx.createGain();
-  caveWet.gain.value = 0.45;
+  caveWet.gain.value = 0.44;
   const caveBus = makeBranch('cave');
-  input.connect(caveDry);
+  fxBus.connect(caveDry);
   caveDry.connect(caveBus);
-  input.connect(caveDel);
+  fxBus.connect(caveDel);
   caveDel.connect(caveLp);
   caveLp.connect(caveFb);
   caveFb.connect(caveDel);
-  caveLp.connect(caveBus);
+  caveLp.connect(caveDelWet);
+  caveDelWet.connect(caveBus);
   sharedConvolver.connect(caveWet);
   caveWet.connect(caveBus);
 
-  // 10..18. Modes pilotés par AudioWorklet live-pitch-shifter (ou fallback EQ si worklet absent)
+  // 12. Sous l'Eau (100% wet : Lowpass aquatique 920 Hz ± 260 Hz LFO bulles + écho liquide — zéro résidu sec)
+  const uwLp = ctx.createBiquadFilter();
+  uwLp.type = 'lowpass';
+  uwLp.frequency.value = 920;
+  uwLp.Q.value = 2.6;
+  const uwLfo = ctx.createOscillator();
+  uwLfo.type = 'sine';
+  uwLfo.frequency.value = 2.6;
+  const uwLfoG = ctx.createGain();
+  uwLfoG.gain.value = 260;
+  uwLfo.connect(uwLfoG);
+  uwLfoG.connect(uwLp.frequency);
+  uwLfo.start();
+  oscillators.push(uwLfo);
+  const uwDel = ctx.createDelay(0.4);
+  uwDel.delayTime.value = 0.11;
+  const uwFb = ctx.createGain();
+  uwFb.gain.value = 0.24;
+  const uwDelWet = ctx.createGain();
+  uwDelWet.gain.value = 0.26;
+  const uwGain = ctx.createGain();
+  uwGain.gain.value = 1.3;
+  const uwRevLp = ctx.createBiquadFilter();
+  uwRevLp.type = 'lowpass';
+  uwRevLp.frequency.value = 850;
+  const uwRevG = ctx.createGain();
+  uwRevG.gain.value = 0.28;
+  const uwBus = makeBranch('underwater');
+  fxBus.connect(uwLp);
+  uwLp.connect(uwGain);
+  uwLp.connect(uwDel);
+  uwDel.connect(uwFb);
+  uwFb.connect(uwDel);
+  uwDel.connect(uwDelWet);
+  uwDelWet.connect(uwGain);
+  uwGain.connect(uwBus);
+  sharedConvolver.connect(uwRevLp);
+  uwRevLp.connect(uwRevG);
+  uwRevG.connect(uwBus);
+
+  // ==========================================================================
+  // 13..28. MODES PILOTÉS PAR WSOLA PHASE-LOCKED PITCH SHIFTER (POST-LEVELER)
+  // ==========================================================================
   let pitchNode = null;
   if (workletLoaded) {
     try {
@@ -3149,72 +3590,170 @@ function initLiveVoiceFxChain(ctx, workletLoaded = false) {
         numberOfOutputs: 1,
         outputChannelCount: [2]
       });
-      input.connect(pitchNode);
+      fxBus.connect(pitchNode);
     } catch (err) {
       console.warn('[LiveVoiceFX] Pitch shifter fallback:', err.message);
       pitchNode = null;
     }
   }
-  const workletSrc = pitchNode || input;
+  const workletSrc = pitchNode || fxBus;
 
-  // 10. Démon (Pitch 0.72x + Sub 0.50x + LowShelf +6 dB + warm drive)
+  // Convolver dédié POST-PITCH avec pré-délai 35 ms + coupe-bas 320 Hz
+  const pitchPreDelay = ctx.createDelay(0.1);
+  pitchPreDelay.delayTime.value = 0.035;
+  const pitchRevHp = ctx.createBiquadFilter();
+  pitchRevHp.type = 'highpass';
+  pitchRevHp.frequency.value = 320;
+  const pitchConvolver = ctx.createConvolver();
+  pitchConvolver.buffer = sharedImpulse;
+  workletSrc.connect(pitchPreDelay);
+  pitchPreDelay.connect(pitchRevHp);
+  pitchRevHp.connect(pitchConvolver);
+
+  // 13. Ultra-Grave / Léviathan (100% pitché : 0.58x + sub 0.44x + coupe-boue 310 Hz + clarté 2.3 kHz sur le signal pitché)
+  const udBass = ctx.createBiquadFilter();
+  udBass.type = 'lowshelf';
+  udBass.frequency.value = 95;
+  udBass.gain.value = 5.5;
+  const udMud = ctx.createBiquadFilter();
+  udMud.type = 'peaking';
+  udMud.frequency.value = 310;
+  udMud.Q.value = 1.2;
+  udMud.gain.value = -3.5;
+  const udClar = ctx.createBiquadFilter();
+  udClar.type = 'peaking';
+  udClar.frequency.value = 2300;
+  udClar.Q.value = 1.0;
+  udClar.gain.value = 6.0;
+  const udDrive = ctx.createWaveShaper();
+  udDrive.curve = createWaveShaperCurve(1.3);
+  const udGain = ctx.createGain();
+  udGain.gain.value = 1.18;
+  const udRev = ctx.createGain();
+  udRev.gain.value = 0.16;
+  const udBus = makeBranch('ultra_deep');
+  workletSrc.connect(udBass);
+  udBass.connect(udMud);
+  udMud.connect(udClar);
+  udClar.connect(udDrive);
+  udDrive.connect(udGain);
+  udGain.connect(udBus);
+  pitchConvolver.connect(udRev);
+  udRev.connect(udBus);
+
+  // 14. Démon (100% pitché : 0.72x + Sub 0.50x + coupe-boue 330 Hz + présence 2.6 kHz sur le signal pitché)
   const demonBass = ctx.createBiquadFilter();
   demonBass.type = 'lowshelf';
-  demonBass.frequency.value = 135;
-  demonBass.gain.value = 6.0;
+  demonBass.frequency.value = 130;
+  demonBass.gain.value = 4.5;
+  const demonMud = ctx.createBiquadFilter();
+  demonMud.type = 'peaking';
+  demonMud.frequency.value = 330;
+  demonMud.Q.value = 1.2;
+  demonMud.gain.value = -3.0;
+  const demonClar = ctx.createBiquadFilter();
+  demonClar.type = 'peaking';
+  demonClar.frequency.value = 2600;
+  demonClar.Q.value = 1.0;
+  demonClar.gain.value = 5.0;
   const demonDrive = ctx.createWaveShaper();
-  demonDrive.curve = createWaveShaperCurve(1.8);
+  demonDrive.curve = createWaveShaperCurve(1.45);
   const demonGain = ctx.createGain();
-  demonGain.gain.value = 1.25;
+  demonGain.gain.value = 1.15;
+  const demonBus = makeBranch('demon');
   workletSrc.connect(demonBass);
-  demonBass.connect(demonDrive);
+  demonBass.connect(demonMud);
+  demonMud.connect(demonClar);
+  demonClar.connect(demonDrive);
   demonDrive.connect(demonGain);
-  demonGain.connect(makeBranch('demon'));
+  demonGain.connect(demonBus);
 
-  // 11. Titan / Géant (Pitch 0.80x + résonance thoracique 175 Hz + lowpass 3600 Hz)
+  // 15. Titan / Géant (100% pitché : 0.78x + résonance thoracique 155 Hz + présence 2.6 kHz + légère salle)
   const giantChest = ctx.createBiquadFilter();
   giantChest.type = 'peaking';
-  giantChest.frequency.value = 175;
-  giantChest.Q.value = 1.1;
-  giantChest.gain.value = 5.5;
+  giantChest.frequency.value = 155;
+  giantChest.Q.value = 1.0;
+  giantChest.gain.value = 4.5;
+  const giantClar = ctx.createBiquadFilter();
+  giantClar.type = 'peaking';
+  giantClar.frequency.value = 2600;
+  giantClar.Q.value = 1.0;
+  giantClar.gain.value = 4.5;
   const giantLp = ctx.createBiquadFilter();
   giantLp.type = 'lowpass';
-  giantLp.frequency.value = 3600;
+  giantLp.frequency.value = 5200;
   const giantGain = ctx.createGain();
-  giantGain.gain.value = 1.25;
+  giantGain.gain.value = 1.15;
+  const giantRev = ctx.createGain();
+  giantRev.gain.value = 0.12;
+  const giantBus = makeBranch('giant');
   workletSrc.connect(giantChest);
-  giantChest.connect(giantLp);
+  giantChest.connect(giantClar);
+  giantClar.connect(giantLp);
   giantLp.connect(giantGain);
-  giantGain.connect(makeBranch('giant'));
+  giantGain.connect(giantBus);
+  pitchConvolver.connect(giantRev);
+  giantRev.connect(giantBus);
 
-  // 12. Seigneur Sith (Pitch 0.83x + formants masque 920/2150 Hz + chorus métallique 11ms)
+  // 16. Voix de Bande-Annonce (0.88x cinéma + chaleur 115 Hz + présence broadcast 3.3 kHz)
+  const narWarm = ctx.createBiquadFilter();
+  narWarm.type = 'peaking';
+  narWarm.frequency.value = 115;
+  narWarm.Q.value = 0.9;
+  narWarm.gain.value = 4.5;
+  const narDip = ctx.createBiquadFilter();
+  narDip.type = 'peaking';
+  narDip.frequency.value = 420;
+  narDip.Q.value = 1.4;
+  narDip.gain.value = -2.5;
+  const narAir = ctx.createBiquadFilter();
+  narAir.type = 'peaking';
+  narAir.frequency.value = 3300;
+  narAir.Q.value = 1.1;
+  narAir.gain.value = 4.0;
+  const narGain = ctx.createGain();
+  narGain.gain.value = 1.15;
+  const narRev = ctx.createGain();
+  narRev.gain.value = 0.08;
+  const narBus = makeBranch('narrator');
+  workletSrc.connect(narWarm);
+  narWarm.connect(narDip);
+  narDip.connect(narAir);
+  narAir.connect(narGain);
+  narGain.connect(narBus);
+  pitchConvolver.connect(narRev);
+  narRev.connect(narBus);
+
+  // 17. Seigneur Sith (100% pitché : 0.82x + formants masque 950/2400 Hz + comb métallique discret)
   const vaderHp = ctx.createBiquadFilter();
   vaderHp.type = 'highpass';
   vaderHp.frequency.value = 110;
   const vaderPk1 = ctx.createBiquadFilter();
   vaderPk1.type = 'peaking';
-  vaderPk1.frequency.value = 920;
-  vaderPk1.Q.value = 2.2;
-  vaderPk1.gain.value = 6.0;
+  vaderPk1.frequency.value = 950;
+  vaderPk1.Q.value = 1.8;
+  vaderPk1.gain.value = 4.5;
   const vaderPk2 = ctx.createBiquadFilter();
   vaderPk2.type = 'peaking';
-  vaderPk2.frequency.value = 2150;
-  vaderPk2.Q.value = 2.4;
-  vaderPk2.gain.value = 4.5;
+  vaderPk2.frequency.value = 2400;
+  vaderPk2.Q.value = 1.5;
+  vaderPk2.gain.value = 5.5;
   const vaderDel = ctx.createDelay(0.08);
-  vaderDel.delayTime.value = 0.011;
+  vaderDel.delayTime.value = 0.009;
   const vaderLfo = ctx.createOscillator();
   vaderLfo.frequency.value = 0.55;
   const vaderLfoG = ctx.createGain();
-  vaderLfoG.gain.value = 0.0018;
+  vaderLfoG.gain.value = 0.0012;
   vaderLfo.connect(vaderLfoG);
   vaderLfoG.connect(vaderDel.delayTime);
   vaderLfo.start();
   oscillators.push(vaderLfo);
   const vaderFb = ctx.createGain();
-  vaderFb.gain.value = 0.28;
+  vaderFb.gain.value = 0.18;
+  const vaderDelMix = ctx.createGain();
+  vaderDelMix.gain.value = 0.35;
   const vaderGain = ctx.createGain();
-  vaderGain.gain.value = 1.25;
+  vaderGain.gain.value = 1.12;
   const vaderBus = makeBranch('vader');
   workletSrc.connect(vaderHp);
   vaderHp.connect(vaderPk1);
@@ -3223,100 +3762,228 @@ function initLiveVoiceFxChain(ctx, workletLoaded = false) {
   vaderPk2.connect(vaderDel);
   vaderDel.connect(vaderFb);
   vaderFb.connect(vaderDel);
-  vaderDel.connect(vaderGain);
+  vaderDel.connect(vaderDelMix);
+  vaderDelMix.connect(vaderGain);
   vaderGain.connect(vaderBus);
 
-  // 13. Monstre Abyssal (Pitch 0.64x + dissonant 0.93x + growl drive + basse + touche reverb)
+  // 18. Monstre Abyssal (100% pitché : 0.66x + sous-octave 0.48x + coupe-boue 320 Hz + growl + clarté 2.5 kHz)
   const monBass = ctx.createBiquadFilter();
   monBass.type = 'lowshelf';
-  monBass.frequency.value = 130;
-  monBass.gain.value = 5.0;
+  monBass.frequency.value = 125;
+  monBass.gain.value = 4.5;
+  const monMud = ctx.createBiquadFilter();
+  monMud.type = 'peaking';
+  monMud.frequency.value = 320;
+  monMud.Q.value = 1.2;
+  monMud.gain.value = -3.0;
+  const monClar = ctx.createBiquadFilter();
+  monClar.type = 'peaking';
+  monClar.frequency.value = 2500;
+  monClar.Q.value = 1.0;
+  monClar.gain.value = 5.5;
   const monDrive = ctx.createWaveShaper();
-  monDrive.curve = createWaveShaperCurve(2.6);
+  monDrive.curve = createWaveShaperCurve(1.6);
+  const monGain = ctx.createGain();
+  monGain.gain.value = 1.15;
   const monRev = ctx.createGain();
-  monRev.gain.value = 0.25;
+  monRev.gain.value = 0.16;
   const monBus = makeBranch('monster');
   workletSrc.connect(monBass);
-  monBass.connect(monDrive);
-  monDrive.connect(monBus);
-  sharedConvolver.connect(monRev);
+  monBass.connect(monMud);
+  monMud.connect(monClar);
+  monClar.connect(monDrive);
+  monDrive.connect(monGain);
+  monGain.connect(monBus);
+  pitchConvolver.connect(monRev);
   monRev.connect(monBus);
 
-  // 14. Hélium (Pitch 1.45x + clarté aigus)
-  const helHi = ctx.createBiquadFilter();
-  helHi.type = 'highshelf';
-  helHi.frequency.value = 3500;
-  helHi.gain.value = 3.0;
-  const helGain = ctx.createGain();
-  helGain.gain.value = 1.15;
-  workletSrc.connect(helHi);
-  helHi.connect(helGain);
-  helGain.connect(makeBranch('helium'));
-
-  // 15. Voix Aiguë / Pixie (Pitch 1.24x + highpass 155 Hz + brillance 3800 Hz)
+  // 19. Voix Aiguë / Pixie (Pitch 1.24x + highpass 150 Hz + brillance douce)
   const aniHp = ctx.createBiquadFilter();
   aniHp.type = 'highpass';
-  aniHp.frequency.value = 155;
+  aniHp.frequency.value = 150;
   const aniHi = ctx.createBiquadFilter();
   aniHi.type = 'highshelf';
   aniHi.frequency.value = 3800;
-  aniHi.gain.value = 4.0;
+  aniHi.gain.value = 2.5;
   const aniGain = ctx.createGain();
-  aniGain.gain.value = 1.12;
+  aniGain.gain.value = 1.1;
   workletSrc.connect(aniHp);
   aniHp.connect(aniHi);
   aniHi.connect(aniGain);
   aniGain.connect(makeBranch('anime'));
 
-  // 16. Alien UFO (Pitch 1.14x + vibrato rapide 7.5 Hz + flanger spatial 4.5 ms)
+  // 20. Hélium (Pitch 1.40x net + HP 170 Hz + de-ess doux 7.5 kHz)
+  const helHp = ctx.createBiquadFilter();
+  helHp.type = 'highpass';
+  helHp.frequency.value = 170;
+  const helLp = ctx.createBiquadFilter();
+  helLp.type = 'lowpass';
+  helLp.frequency.value = 7800;
+  const helGain = ctx.createGain();
+  helGain.gain.value = 1.12;
+  workletSrc.connect(helHp);
+  helHp.connect(helLp);
+  helLp.connect(helGain);
+  helGain.connect(makeBranch('helium'));
+
+  // 21. Ultra-Aiguë / Écureuil (Pitch 1.68x cristallin + formant 2.2 kHz + de-ess 7.2 kHz)
+  const uhHp = ctx.createBiquadFilter();
+  uhHp.type = 'highpass';
+  uhHp.frequency.value = 210;
+  const uhForm = ctx.createBiquadFilter();
+  uhForm.type = 'peaking';
+  uhForm.frequency.value = 2200;
+  uhForm.Q.value = 1.1;
+  uhForm.gain.value = 2.5;
+  const uhLp = ctx.createBiquadFilter();
+  uhLp.type = 'lowpass';
+  uhLp.frequency.value = 7200;
+  const uhGain = ctx.createGain();
+  uhGain.gain.value = 1.16;
+  workletSrc.connect(uhHp);
+  uhHp.connect(uhForm);
+  uhForm.connect(uhLp);
+  uhLp.connect(uhGain);
+  uhGain.connect(makeBranch('ultra_high'));
+
+  // 22. Souris / Ultra-Tiny (Pitch extrême 1.95x lisible + formants 2.6 kHz + LP 6.8 kHz)
+  const sqHp = ctx.createBiquadFilter();
+  sqHp.type = 'highpass';
+  sqHp.frequency.value = 260;
+  const sqForm = ctx.createBiquadFilter();
+  sqForm.type = 'peaking';
+  sqForm.frequency.value = 2600;
+  sqForm.Q.value = 1.2;
+  sqForm.gain.value = 3.0;
+  const sqLp = ctx.createBiquadFilter();
+  sqLp.type = 'lowpass';
+  sqLp.frequency.value = 6800;
+  const sqGain = ctx.createGain();
+  sqGain.gain.value = 1.2;
+  workletSrc.connect(sqHp);
+  sqHp.connect(sqForm);
+  sqForm.connect(sqLp);
+  sqLp.connect(sqGain);
+  sqGain.connect(makeBranch('mini_squeak'));
+
+  // 23. Alien UFO (Pitch 1.12x + vibrato maîtrisé 5.8 Hz + flanger spatial léger 4.5 ms)
   const alienDel = ctx.createDelay(0.06);
   alienDel.delayTime.value = 0.0045;
   const alienLfo = ctx.createOscillator();
-  alienLfo.frequency.value = 1.6;
+  alienLfo.frequency.value = 1.4;
   const alienLfoG = ctx.createGain();
-  alienLfoG.gain.value = 0.002;
+  alienLfoG.gain.value = 0.0014;
   alienLfo.connect(alienLfoG);
   alienLfoG.connect(alienDel.delayTime);
   alienLfo.start();
   oscillators.push(alienLfo);
   const alienFb = ctx.createGain();
-  alienFb.gain.value = 0.5;
+  alienFb.gain.value = 0.28;
+  const alienFlangeMix = ctx.createGain();
+  alienFlangeMix.gain.value = 0.42;
   const alienGain = ctx.createGain();
-  alienGain.gain.value = 1.15;
+  alienGain.gain.value = 1.06;
   const alienBus = makeBranch('alien');
   workletSrc.connect(alienGain);
   workletSrc.connect(alienDel);
   alienDel.connect(alienFb);
   alienFb.connect(alienDel);
-  alienDel.connect(alienGain);
+  alienDel.connect(alienFlangeMix);
+  alienFlangeMix.connect(alienGain);
   alienGain.connect(alienBus);
 
-  // 17. 8-Bit Arcade (Worklet Bitcrusher 5-bit / downsample 6x + bandpass arcade)
+  // 24. 8-Bit Arcade (Bitcrusher 6-bit / downsample 4x = 12 kHz rétro net & compréhensible)
   const arcHp = ctx.createBiquadFilter();
   arcHp.type = 'highpass';
-  arcHp.frequency.value = 280;
+  arcHp.frequency.value = 240;
   const arcLp = ctx.createBiquadFilter();
   arcLp.type = 'lowpass';
-  arcLp.frequency.value = 3900;
+  arcLp.frequency.value = 4600;
+  const arcPres = ctx.createBiquadFilter();
+  arcPres.type = 'peaking';
+  arcPres.frequency.value = 2400;
+  arcPres.Q.value = 1.2;
+  arcPres.gain.value = 3.0;
   const arcGain = ctx.createGain();
-  arcGain.gain.value = 1.15;
+  arcGain.gain.value = 1.08;
   workletSrc.connect(arcHp);
   arcHp.connect(arcLp);
-  arcLp.connect(arcGain);
+  arcLp.connect(arcPres);
+  arcPres.connect(arcGain);
   arcGain.connect(makeBranch('arcade'));
 
-  // 18. Fantôme Spectral (Pitch 0.96x + vibrato lent + highpass 250 Hz + écho diffus + forte reverb)
+  // 25. Glitch / IA Corrompue (Bitcrush 7-bit + vibrato sci-fi + comb court contrôlé)
+  const glHp = ctx.createBiquadFilter();
+  glHp.type = 'highpass';
+  glHp.frequency.value = 200;
+  const glComb = ctx.createDelay(0.05);
+  glComb.delayTime.value = 0.007;
+  const glLfo = ctx.createOscillator();
+  glLfo.type = 'triangle';
+  glLfo.frequency.value = 5.5;
+  const glLfoG = ctx.createGain();
+  glLfoG.gain.value = 0.0016;
+  glLfo.connect(glLfoG);
+  glLfoG.connect(glComb.delayTime);
+  glLfo.start();
+  oscillators.push(glLfo);
+  const glFb = ctx.createGain();
+  glFb.gain.value = 0.28;
+  const glCombMix = ctx.createGain();
+  glCombMix.gain.value = 0.36;
+  const glGain = ctx.createGain();
+  glGain.gain.value = 1.05;
+  const glBus = makeBranch('glitch');
+  workletSrc.connect(glHp);
+  glHp.connect(glGain);
+  glHp.connect(glComb);
+  glComb.connect(glFb);
+  glFb.connect(glComb);
+  glComb.connect(glCombMix);
+  glCombMix.connect(glGain);
+  glGain.connect(glBus);
+
+  // 26. Chœur Harmonique (Voix principale nette + tierce 1.26x + quarte 0.75x + chorus doux + reverb)
+  const chDel = ctx.createDelay(0.06);
+  chDel.delayTime.value = 0.015;
+  const chLfo = ctx.createOscillator();
+  chLfo.type = 'sine';
+  chLfo.frequency.value = 0.85;
+  const chLfoG = ctx.createGain();
+  chLfoG.gain.value = 0.0022;
+  chLfo.connect(chLfoG);
+  chLfoG.connect(chDel.delayTime);
+  chLfo.start();
+  oscillators.push(chLfo);
+  const chDry = ctx.createGain();
+  chDry.gain.value = 0.90;
+  const chChorusG = ctx.createGain();
+  chChorusG.gain.value = 0.28;
+  const chRevG = ctx.createGain();
+  chRevG.gain.value = 0.24;
+  const chBus = makeBranch('synth_choir');
+  workletSrc.connect(chDry);
+  chDry.connect(chBus);
+  workletSrc.connect(chDel);
+  chDel.connect(chChorusG);
+  chChorusG.connect(chBus);
+  pitchConvolver.connect(chRevG);
+  chRevG.connect(chBus);
+
+  // 27. Fantôme Spectral (100% pitché 0.92x + vibrato spectral + écho + halo reverb pré-délayé)
   const ghHp = ctx.createBiquadFilter();
   ghHp.type = 'highpass';
-  ghHp.frequency.value = 250;
+  ghHp.frequency.value = 210;
   const ghDry = ctx.createGain();
-  ghDry.gain.value = 0.38;
+  ghDry.gain.value = 0.62;
   const ghDel = ctx.createDelay(0.5);
-  ghDel.delayTime.value = 0.185;
+  ghDel.delayTime.value = 0.175;
   const ghFb = ctx.createGain();
-  ghFb.gain.value = 0.38;
+  ghFb.gain.value = 0.26;
+  const ghDelWet = ctx.createGain();
+  ghDelWet.gain.value = 0.32;
   const ghRevWet = ctx.createGain();
-  ghRevWet.gain.value = 0.88;
+  ghRevWet.gain.value = 0.65;
   const ghBus = makeBranch('ghost');
   workletSrc.connect(ghHp);
   ghHp.connect(ghDry);
@@ -3324,11 +3991,32 @@ function initLiveVoiceFxChain(ctx, workletLoaded = false) {
   ghHp.connect(ghDel);
   ghDel.connect(ghFb);
   ghFb.connect(ghDel);
-  ghDel.connect(ghBus);
-  sharedConvolver.connect(ghRevWet);
+  ghDel.connect(ghDelWet);
+  ghDelWet.connect(ghBus);
+  pitchConvolver.connect(ghRevWet);
   ghRevWet.connect(ghBus);
 
-  return { input, output, branches, pitchNode, oscillators };
+  // 28. Divin / Céleste (100% pitché 1.03x + quinte aiguë 1.50x + shimmer reverb pré-délayé)
+  const celAir = ctx.createBiquadFilter();
+  celAir.type = 'highshelf';
+  celAir.frequency.value = 4200;
+  celAir.gain.value = 2.5;
+  const celDry = ctx.createGain();
+  celDry.gain.value = 0.78;
+  const celRevHp = ctx.createBiquadFilter();
+  celRevHp.type = 'highpass';
+  celRevHp.frequency.value = 600;
+  const celRevWet = ctx.createGain();
+  celRevWet.gain.value = 0.58;
+  const celBus = makeBranch('celestial');
+  workletSrc.connect(celAir);
+  celAir.connect(celDry);
+  celDry.connect(celBus);
+  pitchConvolver.connect(celRevHp);
+  celRevHp.connect(celRevWet);
+  celRevWet.connect(celBus);
+
+  return { input, output, branches, pitchNode, levelerNode, oscillators };
 }
 
 function applyFxToChain(chain, ctx, fxId) {
@@ -3338,6 +4026,12 @@ function applyFxToChain(chain, ctx, fxId) {
   for (const [name, gainNode] of Object.entries(chain.branches)) {
     gainNode.gain.setTargetAtTime(name === fxId ? 1.0 : 0.0, now, 0.015);
   }
+  if (chain.levelerNode) {
+    chain.levelerNode.port.postMessage({
+      type: 'leveler',
+      bypass: fxId === 'none'
+    });
+  }
   if (chain.pitchNode) {
     if (preset.worklet) {
       chain.pitchNode.port.postMessage({
@@ -3346,6 +4040,8 @@ function applyFxToChain(chain, ctx, fxId) {
         pitchRatio: preset.worklet.pitchRatio ?? 1.0,
         dualPitchRatio: preset.worklet.dualPitchRatio ?? 1.0,
         dualMix: preset.worklet.dualMix ?? 0.0,
+        triPitchRatio: preset.worklet.triPitchRatio ?? 1.0,
+        triMix: preset.worklet.triMix ?? 0.0,
         vibratoHz: preset.worklet.vibratoHz ?? 0.0,
         vibratoDepth: preset.worklet.vibratoDepth ?? 0.0,
         bitDepth: preset.worklet.bitDepth ?? 0,
@@ -6668,7 +7364,7 @@ function openStudioSelectPortal(selectEl) {
   if (isVoiceMatrix) {
     const searchBar = document.createElement('div');
     searchBar.className = 'studio-select-search-bar';
-    searchBar.innerHTML = '<span>🔍</span><input type="text" class="studio-select-search" placeholder="Filtrer les 18 modes vocaux (Démon, Sith, Alien, 8-Bit...)" autocomplete="off" />';
+    searchBar.innerHTML = '<span>🔍</span><input type="text" class="studio-select-search" placeholder="Filtrer les 28 modes vocaux (Léviathan, Écureuil, Cinéma, Glitch...)" autocomplete="off" />';
     portal.appendChild(searchBar);
   }
 
@@ -7848,7 +8544,7 @@ function renderUpdaterPopover() {
   const checkBtn = document.getElementById('btn-update-pop-check');
   const installBtn = document.getElementById('btn-update-pop-install');
 
-  if (verEl) verEl.textContent = `v${st.currentVersion || '2.0.4'}`;
+  if (verEl) verEl.textContent = `v${st.currentVersion || '2.1.0'}`;
   if (dotEl) dotEl.className = 'update-pop-dot';
 
   const hasRealUpdate = Boolean(st.availableVersion && st.availableVersion !== st.currentVersion);
